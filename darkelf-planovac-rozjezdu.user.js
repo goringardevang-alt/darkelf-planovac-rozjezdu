@@ -2,7 +2,7 @@
 // @name         Dark Elf - Plánovač rozjezdů
 // @namespace    https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu
 // @version      1.94
-// @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.45.
+// @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.46.
 // @author       Gorin & Claude
 // @match        https://www.darkelf.cz/*
 // @match        https://www.darkelf.sk/*
@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 // ─────────────────────────────────────────────────────────────
-// Dark Elf - Plánovač rozjezdů v1.94 (s Core Utils v2.45)
+// Dark Elf - Plánovač rozjezdů v1.94 (s Core Utils v2.46)
 //
 // Sestavený soubor — needituj ho, po aktualizaci by se změny ztratily.
 // Chyba nebo nápad: https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu/issues
@@ -25,7 +25,7 @@ if (!window.DarkElfUtils) {
     'use strict';
 
     window.DarkElfUtils = {
-        VERSION: '2.45',
+        VERSION: '2.46',
 
         getLeague: function() {
             const isValid = (val) => val && val !== '0' && val.toLowerCase() !== 'default' && val !== '';
@@ -1815,6 +1815,75 @@ if (!window.DarkElfUtils) {
         },
 
         get: function() { return window.DarkElfUtils.Cache.get('api', this._CACHE); }
+    };
+
+    window.DarkElfUtils.BuildingsAPI = {
+        URL: '/buildings_list.asp',
+        TTL: 60,
+        HAJ: 123,
+
+        parse: function(doc) {
+            const out = { zeme: [], stavby: {}, odkazu: 0, ikon: 0, ikonSeSrc: 0, slepa: true };
+            if (!doc || !doc.querySelectorAll) return out;
+            const zem = (cid) => {
+                if (!out.stavby[cid]) { out.stavby[cid] = []; out.zeme.push(cid); }
+                return out.stavby[cid];
+            };
+            const pridej = (cid, bid) => { const s = zem(cid); if (s.indexOf(bid) === -1) s.push(bid); };
+            const postaveno = (img) => {
+                const file = img ? ((img.getAttribute('src') || '').split('/').pop() || '') : '';
+                return !!file && !file.startsWith('g');
+            };
+
+            const odkazy = doc.querySelectorAll('a[href*="b.asp"][href*="id_s="]');
+            const ikony = doc.querySelectorAll('img[id^="St"]');
+            out.odkazu = odkazy.length;
+            out.ikon = ikony.length;
+            ikony.forEach(i => { if ((i.getAttribute('src') || '').trim()) out.ikonSeSrc++; });
+
+            if (odkazy.length) {
+                odkazy.forEach(a => {
+                    const href = a.getAttribute('href') || '';
+                    const cm = href.match(/[?&]id=(\d+)/);
+                    const bm = href.match(/[?&]id_s=(\d+)/);
+                    if (!cm || !bm) return;
+                    const cid = parseInt(cm[1], 10);
+                    zem(cid);
+                    if (postaveno(a.querySelector('img'))) pridej(cid, parseInt(bm[1], 10));
+                });
+            } else {
+                ikony.forEach(img => {
+                    const m = (img.id || '').match(/^St(\d+)_(\d+)_o$/);
+                    if (!m) return;
+                    const cid = parseInt(m[1], 10);
+                    zem(cid);
+                    if (postaveno(img)) pridej(cid, parseInt(m[2], 10));
+                });
+            }
+            out.slepa = !out.zeme.length;
+            return out;
+        },
+
+        fetch: async function() {
+            try {
+                const doc = await window.DarkElfUtils.fetchPage(this.URL, this.TTL);
+                return doc ? this.parse(doc) : null;
+            } catch (e) {
+                console.warn('DarkElfUtils.BuildingsAPI.fetch:', e.message);
+                return null;
+            }
+        },
+
+        zapomen: function() {
+            try { sessionStorage.removeItem('de_fetch:' + this.URL); } catch (e) {  }
+        },
+
+        ma: function(data, idZeme, idS) {
+            if (!data || data.slepa) return null;
+            const s = data.stavby[parseInt(idZeme, 10)];
+            if (!s) return null;
+            return s.indexOf(idS) !== -1;
+        }
     };
 
     function _parseHeroIds(doc, countryId) {
