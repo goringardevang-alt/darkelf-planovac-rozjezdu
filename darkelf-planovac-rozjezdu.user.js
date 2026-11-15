@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dark Elf - Plánovač rozjezdů
 // @namespace    https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu
-// @version      1.86
+// @version      1.94
 // @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.45.
 // @author       Gorin & Claude
 // @match        https://www.darkelf.cz/*
@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 // ─────────────────────────────────────────────────────────────
-// Dark Elf - Plánovač rozjezdů v1.86 (s Core Utils v2.45)
+// Dark Elf - Plánovač rozjezdů v1.94 (s Core Utils v2.45)
 //
 // Sestavený soubor — needituj ho, po aktualizaci by se změny ztratily.
 // Chyba nebo nápad: https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu/issues
@@ -2184,7 +2184,10 @@ if (!window.DarkElfUtils) {
     }
 
     const RJ_DNY = ['DNES', 'ZÍTRA', 'POZÍTŘÍ'];
-    const RJ_MAX_VETVI = 8;
+
+    const rjMaxVetvi = (dny) => ({ 1: 16, 2: 8, 3: 4 })[Math.min(3, Math.max(1, parseInt(dny, 10) || 1))];
+
+    const RJ_MAX_ZDROJU = 16;
     const RJ_PREDVOLBY = [
 
         { nazev: '1 › 4 › 6 › 8', dny: 3, zdroju: 1, vetve: [{ zdroj: 0, dal: ['utok', 'utok'] },
@@ -2257,6 +2260,20 @@ if (!window.DarkElfUtils) {
         return cile;
     }
 
+    function rjCileVPlanu(P, st) {
+        st = st || rjSt(P);
+        const S = P.sloty || {}, out = new Map(), platne = rjCileStruktury(P, st);
+        for (let d = 0; d < st.dny; d++) {
+            (d === 0 ? st.den[0] : (platne[d] || [])).forEach(x => {
+                const z = S[x] && S[x].zem;
+                if (!z || z === RJ_VLASTNI_ZEM) return;
+                if (!out.has(String(z))) out.set(String(z), []);
+                out.get(String(z)).push(x);
+            });
+        }
+        return out;
+    }
+
     const rjStitek = (i) => i < 26 ? String.fromCharCode(65 + i)
         : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + i % 26);
 
@@ -2277,7 +2294,7 @@ if (!window.DarkElfUtils) {
         const pouzite = (uz || P.zdroje || []).map(z => String(z.zem));
         const volna = (rjData ? rjData.moje : []).find(z => pouzite.indexOf(z.id) === -1);
         return { zem: (!rjVlastni && volna) ? volna.id : '', dom: ['', '', ''], limit: '', jinam: false,
-                 verbZ: rjVerbZNovy(P), st: {} };
+                 verbZ: rjVerbZNovy(P), st: {}, po: {} };
     }
 
     function rjNazevStruktury(P) {
@@ -2431,6 +2448,15 @@ if (!window.DarkElfUtils) {
     const rjCenaStaveb = (z, poleCeny) => RJ_STAVBY.reduce((a, b) => a + (((z || {}).st || {})[b.k] ? b[poleCeny] : 0), 0);
 
     const rjCenaCechu = (verb) => [1, 2].reduce((a, t) => a + (verb[t] > 0 ? RJ_CECH[t].zl : 0), 0);
+
+    const RJ_POROD = [
+        { k: 's', cz: 'Sýpka', zl: 1000, mana: 0, co: 'přírůstek obyvatel +2 za kolo' },
+        { k: 'h', cz: 'Magický háj', zl: 300, mana: 5, co: 'přírůstek obyvatel +1 za kolo' }
+    ];
+    const rjJeEnt = () => rjRasaCz() === 'Enti';
+
+    const rjCenaPorodu = (priv, poleCeny) => !priv ? 0
+        : (priv.sypkaZk ? RJ_POROD[0][poleCeny] : 0) + (priv.hajZk ? RJ_POROD[1][poleCeny] : 0);
 
     function rjRozdelVerb(v, limity, smi, naDoraz) {
         const out = limity.map(() => [0, 0, 0]), volno = limity.map(l => l || 0);
@@ -2874,6 +2900,22 @@ if (!window.DarkElfUtils) {
             }
         }
 
+        if (!rychle) {
+            let h0 = hodnota();
+            den0.forEach(x => {
+                if (hotovyUtok(x) || (H[x] && H[x].p) || !Array.isArray(S[x].p) || !Array.isArray(S[x].u)) return;
+                for (let t = 0; t < 3; t++) {
+                    while (S[x].p[t] > 0) {
+                        S[x].p[t]--; S[x].u[t]++;
+                        const h2 = hodnota();
+                        if (h2 <= h0 + 1e-9) { h0 = Math.min(h0, h2); continue; }
+                        S[x].p[t]++; S[x].u[t]--;
+                        break;
+                    }
+                }
+            });
+        }
+
         const v = rjSpocti(P, dh);
         pres.forEach(([x, cl]) => {
             let poslano = [0, 0, 0];
@@ -3147,6 +3189,15 @@ if (!window.DarkElfUtils) {
         const S = plan.sloty, st = rjSt(plan), out = { sloty: {}, chyby: [], cile: {} };
         const pocty = (a) => (a || [0, 0, 0]).map(n => Math.max(0, parseInt(n, 10) || 0));
         const chyba = (slot, text) => out.chyby.push({ slot: slot, text: text });
+
+        if ((plan.vetve || []).length > rjMaxVetvi(st.dny)) {
+            chyba('verb', 'na ' + st.dny + (st.dny > 1 ? ' dny' : ' den') + ' jde nejvýš ' + rjMaxVetvi(st.dny)
+                + ' útoků dnes, plán jich má ' + plan.vetve.length + ' — některé uber nebo zkrať plán o den');
+        }
+
+        rjCileVPlanu(plan, st).forEach(kroky => {
+            if (kroky.length > 1) chyba(kroky[1], kroky.join(' a ') + ' útočí na stejnou zem');
+        });
         const nZ = (plan.zdroje || []).length;
         const zombieCislo = (fn, x, dny) => fn ? fn(x, dny) : 0;
 
@@ -3307,10 +3358,10 @@ if (!window.DarkElfUtils) {
                          zlato: dokup && d.cenaDomu ? d.cenaDomu(di.priv.domu, dokup) : 0 };
             }
 
-            const stavbyZl = rjCenaStaveb(zz, 'zl') + rjCenaCechu(verb);
+            const stavbyZl = rjCenaStaveb(zz, 'zl') + rjCenaCechu(verb) + rjCenaPorodu(di.priv, 'zl');
             return { zDomova: zDomova[i], doma: doma, verb: verb, celkem: celkem,
                      zlato: zlato, mana: mana, maxVerb: maxVerb, domy: domy, priv: di.priv || null,
-                     stavbyZl: stavbyZl, stavbyMana: rjCenaStaveb(zz, 'mana') };
+                     stavbyZl: stavbyZl, stavbyMana: rjCenaStaveb(zz, 'mana') + rjCenaPorodu(di.priv, 'mana') };
         });
         const soucet = (k) => zd.reduce((a, z) => rjSecti(a, z[k]), [0, 0, 0]);
         const zlato = zd.reduce((a, z) => a + z.zlato, 0), mana = zd.reduce((a, z) => a + z.mana, 0);
@@ -3367,7 +3418,7 @@ if (!window.DarkElfUtils) {
         return P;
     }
 
-    const RJ_POLE_PLANU = ['heroAbs', 'heroPct', 'hrdina', 'rozpocetZl', 'rozpocetMana', 'navrhInfo', 'kol', 'kolMin', 'kolNavrh', 'stavbyVidet',
+    const RJ_POLE_PLANU = ['heroAbs', 'heroPct', 'hrdina', 'rozpocetZl', 'rozpocetMana', 'navrhInfo', 'kol', 'kolMin', 'kolNavrh', 'stavbyVidet', 'porodVidet',
                            'zombie', 'omezRytire', 'maxVerb', 'rasa', 'odemknuto', 'den0', 'heroZ'];
 
     function rjZPlanuV1(ul) {
@@ -3403,7 +3454,8 @@ if (!window.DarkElfUtils) {
         v.zdroje = ul.zdroje.map(z => ({ zem: z.zem || '',
             dom: [0, 1, 2].map(i => { const x = (z.dom || [])[i]; return (x === '' || x == null || cislo(x) === 0) ? '' : cislo(x); }),
             limit: z.limit != null ? z.limit : '', jinam: !!z.jinam, verbZ: rjVerbZUlozeny(z, ul),
-            st: (z.st && typeof z.st === 'object') ? z.st : {} }));
+            st: (z.st && typeof z.st === 'object') ? z.st : {},
+            po: (z.po && typeof z.po === 'object') ? z.po : {} }));
         v.vetve = ul.vetve.filter(b => Array.isArray(b.kroky) && b.kroky.length)
             .map(b => ({ zdroj: Math.min(cislo(b.zdroj), v.zdroje.length - 1), kroky: b.kroky.slice(0, 3) }));
         v.dny = Math.min(3, Math.max(1, cislo(ul.dny) || 1));
@@ -3658,7 +3710,7 @@ if (!window.DarkElfUtils) {
         return zbyva != null && !isNaN(zbyva) ? Math.max(0, zbyva) : 0;
     }
 
-    function rjRustDomova(priv, zem) {
+    function rjRustDomova(priv, zem, po) {
         const G = window.DarkElfUtils.Growth;
         const rate = (parseInt(priv.b_porodnost, 10) || 100) / 100;
         const r = (rjRust && rjRust.zeme[String(zem)]) || null;
@@ -3674,13 +3726,18 @@ if (!window.DarkElfUtils) {
             sypka = bonus >= 4;
             haj = bonus % 4 === 2;
         }
+
+        const zk = (rjPlan.porodVidet && po) || {};
+        const sypkaZk = !sypka && !!zk.s, hajZk = !haj && !!zk.h && rjJeEnt();
         const kol = rjKola();
-        const obyvPo = G.project(obyvTed, rate, sypka ? 1 : Infinity, haj, kol);
+        const obyvPo = G.project(obyvTed, rate, (sypka || sypkaZk) ? 1 : Infinity, haj || hajZk, kol);
         const vojsko = cislo(priv.doma_war1) + cislo(priv.doma_war2) + cislo(priv.doma_war3)
             + cislo(priv.venku_war1) + cislo(priv.venku_war2) + cislo(priv.venku_war3);
         const dokupRust = Math.max(0, obyvPo + vojsko - domu);
         return { obyvatel: obyvPo, domu: domu, dokupRust: dokupRust, obyvTed: obyvTed, kol: kol,
-                 sypka: sypka, haj: haj, zAutoDomu: !!(r && r.pribude != null) };
+                 sypka: sypka, haj: haj, sypkaZk: sypkaZk, hajZk: hajZk, rate: rate,
+                 rateZnama: !isNaN(parseInt(priv.b_porodnost, 10)),
+                 zAutoDomu: !!(r && r.pribude != null) };
     }
 
     function rjVstupy() {
@@ -3704,7 +3761,7 @@ if (!window.DarkElfUtils) {
                 return rucne ? n : Math.max(0, n - nezna[t]);
             });
             return { zem: z.zem, doma: doma, odeslano: odeslano[zi], leti: leti[zi] || [0, 0, 0],
-                     priv: priv ? rjRustDomova(priv, z.zem) : null, limitVerbu: lim, verbZ: z.verbZ, st: z.st };
+                     priv: priv ? rjRustDomova(priv, z.zem, z.po) : null, limitVerbu: lim, verbZ: z.verbZ, st: z.st };
         });
         return {
             zdroje: zdroje,
@@ -3751,6 +3808,15 @@ if (!window.DarkElfUtils) {
 
     const rjEsc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
     const rjTri = (a) => a ? a.join('·') : '—';
+
+    function rjZbyvaVerbu(Z, i) {
+        if (!Z || Z.maxVerb == null) return { zbyva: null, nej: null, utok: 0 };
+        const zbyva = Z.maxVerb - Z.celkem;
+        const smi = [0, 1, 2].filter(t => rjSmiVerb((rjPlan.zdroje || [])[i] || {}, t));
+        const nej = smi.length ? smi.reduce((a, b) => (rjUtoky()[b] > rjUtoky()[a] ? b : a)) : null;
+        const utok = zbyva > 0 && nej != null && rjUtoky()[nej] ? zbyva * rjUtoky()[nej] : 0;
+        return { zbyva: zbyva, nej: nej, utok: utok };
+    }
 
     const RJ_EXPORT_SIRKA = 26;
 
@@ -3854,7 +3920,7 @@ if (!window.DarkElfUtils) {
         }
         const P = rjVychozi(), vzor = P.zdroje[0];
         P.zdroje = k.zdroje.map(id => Object.assign({}, vzor, { zem: id || '', dom: ['', '', ''], limit: '', jinam: false,
-                                                              st: {}, verbZ: (vzor.verbZ || RJ_VERB_VYCHOZI).slice() }));
+                                                              st: {}, po: {}, verbZ: (vzor.verbZ || RJ_VERB_VYCHOZI).slice() }));
         P.vetve = k.vetve.map(b => ({ zdroj: b.zdroj, kroky: [] }));
         P.sloty = {};
         P.rozdel = {};
@@ -4003,7 +4069,7 @@ if (!window.DarkElfUtils) {
         radky.push(' zaplatíš   ' + (V.zlato + V.domyZlato) + ' zl' + (V.mana ? ' + ' + V.mana + ' many' : ''));
         if (V.stavbyZlato || V.stavbyMana) {
             radky.push(' stavby     ' + V.stavbyZlato + ' zl' + (V.stavbyMana ? ' + ' + V.stavbyMana + ' many' : '')
-                + ' navíc   (cechy a útočné stavby, mimo rozpočet)');
+                + ' navíc   (cechy, útočné stavby, sýpka/háj na zkoušku; mimo rozpočet)');
         }
         radky.push(' ztráty     padne ' + tri(padli));
         radky.push(' stav       ' + (v.chyby.length ? '⚠ ' + v.chyby.length + ' chyb' : 'vychází ✓'));
@@ -4134,6 +4200,10 @@ if (!window.DarkElfUtils) {
         .rj-tg.rj-on { color: #ffcc00; border-color: #aa8800; font-weight: bold; }
         .rj-tg.rj-velke { font-size: 13px; padding: 2px 10px; }
         .rj-tg.rj-off { color: #555; border-color: #333; cursor: default; font-weight: normal; }
+        .rj-tg.rj-stoji { color: #ffcc00; border-color: #aa8800; border-style: dashed; font-weight: bold; }
+        .rj-porod { border: 1px dotted #555; padding: 0 4px; color: #bbb; cursor: default; }
+        .rj-porod.rj-porod-vic { color: #66dd66; border-color: #338833; }
+        .rj-porod.rj-porod-min { color: #ff7766; border-color: #883333; }
         .rj-ok-t { color: #7fdf7f; font-weight: bold; }
         .rj-pocita { display: inline-block; background: rgba(20,10,0,0.92); border: 1px solid #b8860b; border-radius: 4px;
                      color: #ffcc44; font: bold 11px sans-serif; padding: 1px 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.6); }
@@ -4164,7 +4234,7 @@ if (!window.DarkElfUtils) {
         }).join('');
     }
 
-    const rjDoplnky = { obrana: () => '' };
+    const rjDoplnky = { obrana: () => '', kreslitTl: () => '' };
 
     function rjVyberZeme(x) {
         const s = rjPlan.sloty[x];
@@ -4172,10 +4242,14 @@ if (!window.DarkElfUtils) {
         const sousedi = rjSousedniNeutralky(zdroj);
         const opts = ['<option value="">— vyber —</option>'];
         let jeVSeznamu = false;
+
+        const vPlanu = rjCileVPlanu(rjPlan);
+        const jinde = (id) => (vPlanu.get(String(id)) || []).filter(y => y !== x);
         sousedi.forEach(n => {
             const sel = n.id === String(s.zem);
             if (sel) jeVSeznamu = true;
-            opts.push(`<option value="${n.id}"${sel ? ' selected' : ''}>${rjEsc(n.jmeno)} · ${n.pu}${n.bonus ? ' (+' + n.bonus + ' %)' : ''}</option>`);
+            const kdo = sel ? [] : jinde(n.id);
+            opts.push(`<option value="${n.id}"${sel ? ' selected' : ''}${kdo.length ? ' disabled' : ''}>${rjEsc(n.jmeno)} · ${n.pu}${n.bonus ? ' (+' + n.bonus + ' %)' : ''}${kdo.length ? ' (v plánu: ' + kdo.join(', ') + ')' : ''}</option>`);
         });
         if (rjVlastni) {
             opts.push(`<option value="${RJ_VLASTNI_ZEM}"${s.zem === RJ_VLASTNI_ZEM ? ' selected' : ''}>✎ vlastní PÚ</option>`);
@@ -4185,9 +4259,12 @@ if (!window.DarkElfUtils) {
             opts.push(`<option value="${rjEsc(s.zem)}" selected>${rjEsc(rjJmeno(s.zem))} (nesousedí)</option>`);
         }
         const tady = window.DarkElfUtils.MapAPI.getCountry(rjZemeTady());
-        const muze = window.DarkElfUtils.NeutralAPI.jeNeutralka(tady);
+        const neutralka = window.DarkElfUtils.NeutralAPI.jeNeutralka(tady);
+        const tadyJinde = neutralka && String(tady.id) !== String(s.zem) ? jinde(tady.id) : [];
+        const muze = neutralka && !tadyJinde.length;
         const plus = `<span class="rj-plus${muze ? '' : ' rj-off'}" data-plus="${x}" title="${muze
-            ? 'Vložit sem zem, na které stojíš: ' + rjEsc(tady.zeme) : 'Stojíš na zemi, která není neutrálka'}">⊕</span>`;
+            ? 'Vložit sem zem, na které stojíš: ' + rjEsc(tady.zeme)
+            : neutralka ? rjEsc(tady.zeme) + ' je už v plánu: ' + tadyJinde.join(', ') : 'Stojíš na zemi, která není neutrálka'}">⊕</span>`;
         return `<select data-zem="${x}" title="Sousední neutrálky ${zdroj ? 'země ' + rjEsc(rjJmeno(zdroj)) : '(nejdřív vyber, odkud se útočí)'}, od nejslabší">${opts.join('')}</select> ${plus}`;
     }
 
@@ -4195,6 +4272,7 @@ if (!window.DarkElfUtils) {
         const sb = rjSbaleno(), male = rjZaklad() === 'male';
         return `<div class="rj-hlavicka" title="Okno jde přesunout tažením za tuhle lištu"><span>Rozjezd ${rjEsc(rjNazevStruktury())}${rjVlastni ? ' <span class="rj-vlastni-t">✎ vlastní zadání</span>' : ''}<span class="rj-stav" data-o="stav"></span></span>
             <span class="rj-okno-tl">
+                ${rjDoplnky.kreslitTl()}
                 <span class="rj-btn${rjVlastni ? ' rj-btn-on' : ''}" data-vlastni title="${rjVlastni ? 'Zpátky na tvůj rozjezd' : 'Vlastní zadání — rozjezd pro někoho jiného: země, rasa, vojsko, limit verbu a hrdina ručně (má vlastní uložený plán)'}">✎</span>
                 <span class="rj-btn" data-sbal title="${sb ? 'Obnovit okno' : 'Sbalit do lišty'}">${sb ? '▢' : '—'}</span>
                 ${sb ? '' : `<span class="rj-btn" data-male title="${male ? 'Velké okno' : 'Malé okno na výšku — jen země a jednotky'}">${male ? '□' : '❐'}</span>`}
@@ -4226,7 +4304,7 @@ if (!window.DarkElfUtils) {
 
     function rjPridejVetev(zi) {
         const P = rjPlan;
-        if (P.vetve.length >= RJ_MAX_VETVI) return;
+        if (P.vetve.length >= rjMaxVetvi(P.dny)) return;
         const b = { zdroj: zi, kroky: [] };
         const kam = P.vetve.reduce((k, v, i) => v.zdroj <= zi ? i : k, -1);
         P.vetve.splice(kam + 1, 0, b);
@@ -4263,10 +4341,30 @@ if (!window.DarkElfUtils) {
     const rjPrepinac = (cesta, popisek, zapnuto, zamceno, titulek) =>
         `<span class="rj-tg${zapnuto ? ' rj-on' : ''}${zamceno ? ' rj-off' : ''}" data-tg="${cesta}" title="${rjEsc(titulek)}">${popisek}</span>`;
 
+    function rjPorodRadek(zi, pv, po) {
+        if (!pv) return '<span class="rj-sedy">porodnost: k té zemi nejsou data z mapy</span>';
+        const pct = Math.round(pv.rate * 100);
+        const barva = !pv.rateZnama ? '' : pct > 100 ? ' rj-porod-vic' : pct < 100 ? ' rj-porod-min' : '';
+        const info = `<span class="rj-porod${barva}" title="${pv.rateZnama
+            ? 'Porodnost země podle kouzel: 100 % běžně, 200 % Spokojenost, 50 % Nespokojenost (minimum). Násobí přírůstek obyvatel, a tím verb max. Jen pro informaci, neklikne se.'
+            : 'Porodnost té země mapa neuvádí, počítá se 100 %.'}">porodnost ${pct} %${pv.rateZnama ? '' : '?'}</span>`;
+        const tl = (b, stoji, zk) => {
+            const cena = b.zl + ' zl' + (b.mana ? ' + ' + b.mana + ' many' : '');
+            if (stoji) {
+                return `<span class="rj-tg rj-on rj-off rj-stoji" data-po="${zi}.${b.k}" title="${rjEsc(b.cz + ' v zemi stojí (poznáno z přírůstku v auto_domy) — počítá se vždy, vypnout nejde.')}">${rjEsc(b.cz)} ✓</span>`;
+            }
+            if (b.k === 'h' && !rjJeEnt()) {
+                return `<span class="rj-tg rj-off" data-po="${zi}.${b.k}" title="${rjEsc('Magický háj můžou stavět jen Enti, používat všichni. Počítá se jen ten, který v zemi už stojí — ten se tu rozsvítí sám.' + (pv.zAutoDomu ? '' : ' (auto_domy se zatím nenačetl.)'))}">${rjEsc(b.cz)}</span>`;
+            }
+            return `<span class="rj-tg${zk ? ' rj-on' : ''}" data-po="${zi}.${b.k}" title="${rjEsc(b.cz + ' na zkoušku: ' + b.co + ' od 1. kola, jako by stála hned. Cena ' + cena + ' jde jen do řádku Stavby, rozpočet neomezuje.' + (pv.zAutoDomu ? '' : ' Pozor: auto_domy se zatím nenačetl, takže nevím, jestli už nestojí.'))}">${rjEsc(b.cz)}</span>`;
+        };
+        return info + tl(RJ_POROD[0], pv.sypka, !!po.s) + tl(RJ_POROD[1], pv.haj, !!po.h);
+    }
+
     function rjZdrojRadek(zi) {
         const P = rjPlan, z = P.zdroje[zi], M = window.DarkElfUtils.MapAPI;
         const smaz = P.zdroje.length > 1 ? `<span class="rj-smaz" data-smaz-zdroj="${zi}" title="Odebrat zdroj i s jeho útoky">✕</span>` : '';
-        const pridat = P.vetve.length < RJ_MAX_VETVI
+        const pridat = P.vetve.length < rjMaxVetvi(P.dny)
             ? `<span class="rj-tg" data-pridat-vetev="${zi}" title="Další útok dnes z této země (nový řádek)">+ útok</span>` : '';
 
         const smiVerb = `<span title="Které stupně se v té zemi verbují. Dvojky chtějí v zemi Cech války, trojky Cech magie — jinde je naverbovat nejde; odškrtnout jde i stupeň, který zem umí, ale verbovat ho tam nechceš. Hlavní útočná jednotka = zaškrtnutá dvojka/trojka s vyšším útokem, jedničky dorovnají zbytek limitu a rozpočtu (snižují ztráty).">verbovat ${[0, 1, 2].map(t => `<label><input type="checkbox" data-zvz="${zi}.${t}"${rjSmiVerb(z, t) ? ' checked' : ''}>${t + 1}</label>`).join('')}</span>`;
@@ -4275,6 +4373,8 @@ if (!window.DarkElfUtils) {
             ? `<div class="rj-r rj-cely rj-stavby">${RJ_STAVBY.map(b =>
                 `<span class="rj-tg${(z.st || {})[b.k] ? ' rj-on' : ''}" data-st="${zi}.${b.k}" title="${rjEsc(b.cz + ': ' + b.co + ', ' + b.zl + ' zl' + (b.mana ? ' + ' + b.mana + ' many' : ''))}">${rjEsc(b.cz)}</span>`).join('')}</div>`
             : '';
+
+        const porod = P.porodVidet && !rjVlastni ? `<div class="rj-r rj-cely rj-stavby" data-o="z${zi}.porod"></div>` : '';
         const jinam = P.zdroje.length > 1 ? `<label title="Smí tahle země posílat přesun bokem i do útoků ostatních zdrojů? (Jen když k nim vede cesta — soused nebo volný průchod.) Navrhni pak vyrovnává vojsko mezi zeměmi — na domy se počítá všechno, co v zemi je, doma i naverbované."><input type="checkbox" data-c="zdroje.${zi}.jinam"${z.jinam ? ' checked' : ''}> přesun i jinam</label>` : '';
         if (rjVlastni) {
             const tady = z.zem ? M.getCountry(z.zem) : null;
@@ -4294,7 +4394,7 @@ if (!window.DarkElfUtils) {
             <select data-zdroj="${zi}" title="Tvoje zem, ze které se dnes útočí">${zeme || '<option value="">(žádná zem)</option>'}</select>
             <span title="Vojsko doma (1. / 2. / 3. stupeň). Prázdné = z mapy, vyplněné přebíjí — třeba když už máš vojsko venku v útoku.">vojsko doma ${rjTriVstupy('zdroje.' + zi + '.dom', z.dom, mapaDoma)}</span>
             <span title="Kolik smí dnes v té zemi nejvíc naverbovat. Prázdné = spočítá se z obyvatel a domů, vyplněné přebíjí.">verb max <input class="rj-n" data-k="zdroje.${zi}.limit" value="${z.limit === '' || z.limit == null ? '' : cislo(z.limit)}" placeholder="?"> <b data-o="z${zi}.max"></b></span>
-            ${smiVerb}${jinam}${pridat}${smaz}${stavby}</div>`;
+            ${smiVerb}${jinam}${pridat}${smaz}${stavby}${porod}</div>`;
     }
 
     function rjPostavMale(hlavicka) {
@@ -4499,8 +4599,8 @@ if (!window.DarkElfUtils) {
                 ${jeUlozena ? `<span class="rj-tg" data-smaz-strukturu title="Smazat uložený tvar „${rjEsc(nazev)}“">✕</span>` : ''}
                 <span title="Kolik dní se plánuje (dnes / zítra / pozítří)">dny
                     <span class="rj-tg" data-dny="-1"${st.dny <= 1 ? ' style="opacity:.4;"' : ''}>−</span>
-                    <span class="rj-tg" data-dny="1"${st.dny >= 3 ? ' style="opacity:.4;"' : ''}>+</span></span>
-                ${P.zdroje.length < 4 ? '<span class="rj-tg" data-pridat-zdroj title="Další země, ze které se dnes útočí">+ zdroj</span>' : ''}
+                    <span class="rj-tg" data-dny="1"${st.dny >= 3 || P.vetve.length > rjMaxVetvi(st.dny + 1) ? ' style="opacity:.4;"' : ''}${st.dny < 3 && P.vetve.length > rjMaxVetvi(st.dny + 1) ? ` title="Na ${st.dny + 1} dny jde nejvýš ${rjMaxVetvi(st.dny + 1)} útoků dnes — nejdřív některé uber"` : ''}>+</span></span>
+                ${P.zdroje.length < RJ_MAX_ZDROJU ? '<span class="rj-tg" data-pridat-zdroj title="Další země, ze které se dnes útočí">+ zdroj</span>' : ''}
                 <span class="rj-sedy" title="Neutrálce denně přibude 1–2 šestky (obrana 5), 0–2 mágů (4) a 0–1 obyvatel. Počítá se nejhorší případ.">odhad: obrana +${RJ_NARUST} a +${RJ_OBYV_DEN} obyvatel za den</span>
             </div>`;
     }
@@ -4551,6 +4651,7 @@ ${(() => {
             const ovladani = `<span class="rj-tg${P.omezRytire ? ' rj-on' : ''}" data-tg="omezRytire" title="Navrhni použije službu rytíř (×1,1) co nejméně — jen u útoků, které bez něj nestačí (i za cenu větších ztrát). Upozorní, jen když je rytíř potřeba u všech útoků. Ruční zaškrtnutí R tím zakázané není.">Budget rozjezd</span>
                 <span class="rj-tg${P.maxVerb ? ' rj-on' : ''}" data-tg="maxVerb" title="Navrhni naverbuje, co limit a rozpočet dovolí, místo obvyklého „jen co je potřeba". Na rozjezd to není třeba — hodí se, když jdeš na kontakt s nepřítelem a chceš dopředu poslat co největší armádu.">Max verb</span>
                 <span class="rj-tg${P.stavbyVidet ? ' rj-on' : ''}" data-stavby title="Zobrazí u každého zdroje útočné stavby. Jsou jen na zkoušku: zaškrtnutá stavba se přičte k síle dnešních útoků z té země a její cena do rozpočtu. Skript nikde nekontroluje, jestli tam opravdu stojí.">Útočné stavby</span>
+                <span class="rj-tg${P.porodVidet ? ' rj-on' : ''}" data-porod title="Zobrazí u každého zdroje sýpku a magický háj a porodnost země. Co v zemi stojí (podle auto_domy), svítí samo a vypnout nejde; ostatní jde zaškrtnout na zkoušku — zvětší přírůstek obyvatel, a tím verb max. Počítá se, jen dokud je tohle tlačítko zapnuté. Cena se do rozpočtu nepočítá, jen do řádku Stavby.">Porodnost</span>
                 ${
 
  ''}
@@ -4740,13 +4841,13 @@ ${(() => {
             if (Z.maxVerb == null) return '';
             const pv = (vst.zdroje[i] || {}).priv;
             const detail = !pv ? '' : ` <span class="rj-sedy" title="Limit verbu = obyvatelé po ${pv.kol} kolech − ${Math.round(vst.rezerva * 100)} % domů (i dokoupených, aby se obyvatelé s vojskem vešli). Odeslané vojsko limit nemění — vojáci venku bydlí v domech až do přepočtu.${pv.zAutoDomu ? (pv.sypka || pv.haj ? ' Přírůstek se sýpkou/hájem podle auto_domy.' : ' Přírůstek podle auto_domy.') : ' Bez auto_domy — počítá se bez sýpky a háje.'}">`
-                + `(po ${pv.kol} kolech: obyvatel ${pv.obyvTed} → ${pv.obyvatel}` + (pv.dokupRust ? `, dokoupit ${pv.dokupRust} domů` : '') + `)</span>`;
+                + `(po ${pv.kol} kolech: obyvatel ${pv.obyvTed} → ${pv.obyvatel}`
+                + (pv.sypkaZk || pv.hajZk ? ' s ' + [pv.sypkaZk ? 'sýpkou' : '', pv.hajZk ? 'hájem' : ''].filter(Boolean).join(' a ') + ' na zkoušku' : '')
+                + (pv.dokupRust ? `, dokoupit ${pv.dokupRust} domů` : '') + `)</span>`;
 
-            const zbyva = Z.maxVerb - Z.celkem;
-            const smi = [0, 1, 2].filter(t => rjSmiVerb(rjPlan.zdroje[i] || {}, t));
-            const nej = smi.length ? smi.reduce((a, b) => (rjUtoky()[b] > rjUtoky()[a] ? b : a)) : null;
-            const navic = zbyva > 0 && nej != null && rjUtoky()[nej]
-                ? ` <span class="rj-sedy" title="Kdybys ten zbytek naverboval v ${nej + 1}. stupni. Orientačně — bez rytíře, hrdiny a staveb.">(≈ útok ${zbyva * rjUtoky()[nej]})</span>` : '';
+            const { zbyva, nej, utok } = rjZbyvaVerbu(Z, i);
+            const navic = utok
+                ? ` <span class="rj-sedy" title="Kdybys ten zbytek naverboval v ${nej + 1}. stupni. Orientačně — bez rytíře, hrdiny a staveb.">(≈ útok ${utok})</span>` : '';
             return `${Z.maxVerb}` + detail + ` · plán ${Z.celkem} · ` + (Z.celkem > Z.maxVerb
                 ? `<span class="rj-zle-t">přes o ${Z.celkem - Z.maxVerb}</span>`
                 : `<span class="rj-ok-t">zbývá ${zbyva}</span>${navic}`);
@@ -4773,6 +4874,7 @@ ${(() => {
             nastav('z' + i + '.max', (Z.maxVerb == null ? '<span class="rj-sedy">?</span>'
                 : (psany || rjVlastni ? '' : `${Z.maxVerb} `) + `<span class="rj-sedy">(plán ${Z.celkem})</span>`)
                 + (Z.maxVerb != null && Z.celkem > Z.maxVerb ? ' <span class="rj-zle-t">✗</span>' : ''));
+            if (rjPlan.porodVidet && !rjVlastni) nastav('z' + i + '.porod', rjPorodRadek(i, (vst.zdroje[i] || {}).priv, zd.po || {}));
             if (!rjVlastni && rjKoren) {
                 const pole = rjKoren.querySelector(`[data-k="zdroje.${i}.limit"]`);
                 if (pole) pole.placeholder = Z.maxVerb == null ? '?' : String(Z.maxVerb);
@@ -4781,7 +4883,7 @@ ${(() => {
         const stavbyTxt = V.stavbyZlato || V.stavbyMana
             ? `<br><b style="color:#ffcc00;">Stavby</b> <b class="dec-gold" style="color:#ffcc00;">${V.stavbyZlato}</b> zl`
               + (V.stavbyMana ? ` + <b style="color:#88aaff;">${V.stavbyMana}</b> many` : '')
-              + ` <span class="rj-sedy">(útočné stavby a cechy k verbu — jen informativně, do rozpočtu se nepočítají)</span>` : '';
+              + ` <span class="rj-sedy">(útočné stavby, cechy k verbu a sýpka/háj na zkoušku — jen informativně, do rozpočtu se nepočítají)</span>` : '';
         const naverbovat = `<b style="color:#ffcc00;">Naverbovat</b> ${V.celkem ? rjTri(V.verb) + ` = <b class="dec-gold" style="color:#ffcc00;">${V.zlato}</b> zl + <b style="color:#88aaff;">${V.mana}</b> many` : '<span class="rj-ok-t">nic, stačí co máš</span>'}`;
 
         const padliV = Object.keys(v.sloty).reduce((a, x) => rjSecti(a, v.sloty[x].padli), [0, 0, 0]);
@@ -4927,12 +5029,18 @@ ${(() => {
                 rjPostav(); return;
             }
             if (t.dataset.dny) {
-                rjPlan.dny = Math.min(3, Math.max(1, rjSt().dny + parseInt(t.dataset.dny, 10)));
+                const dny = Math.min(3, Math.max(1, rjSt().dny + parseInt(t.dataset.dny, 10)));
+
+                if (dny > rjSt().dny && rjPlan.vetve.length > rjMaxVetvi(dny)) {
+                    rjPlan.navrhInfo = 'Na ' + dny + ' dny jde nejvýš ' + rjMaxVetvi(dny) + ' útoků dnes — nejdřív některé uber';
+                    rjPostav(); return;
+                }
+                rjPlan.dny = dny;
                 rjPlan.navrhInfo = '';
                 rjUloz(); rjPostav(); return;
             }
             if (t.dataset.pridatZdroj !== undefined) {
-                if (rjPlan.zdroje.length >= 4) return;
+                if (rjPlan.zdroje.length >= RJ_MAX_ZDROJU) return;
                 rjPlan.zdroje.push(rjNovyZdroj(rjPlan));
                 rjPridejVetev(rjPlan.zdroje.length - 1);
                 rjUloz(); rjPostav(); return;
@@ -4968,6 +5076,24 @@ ${(() => {
             }
             if (t.dataset.stavby !== undefined) {
                 rjPlan.stavbyVidet = !rjPlan.stavbyVidet;
+                rjUloz(); rjPostav(); return;
+            }
+            if (t.dataset.porod !== undefined) {
+                rjPlan.porodVidet = !rjPlan.porodVidet;
+                rjPlan.navrhInfo = '';
+                rjUloz(); rjPostav(); return;
+            }
+
+            const po = t.closest('[data-po]');
+            if (po) {
+                if (po.classList.contains('rj-off')) return;
+                const [zi, b] = po.getAttribute('data-po').split('.');
+                const z = rjPlan.zdroje[cislo(zi)];
+                if (z) {
+                    z.po = Object.assign({}, z.po);
+                    if (z.po[b]) delete z.po[b]; else z.po[b] = true;
+                    rjPlan.navrhInfo = '';
+                }
                 rjUloz(); rjPostav(); return;
             }
 

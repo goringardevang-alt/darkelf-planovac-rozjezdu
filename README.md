@@ -21,6 +21,8 @@ a ztrátami.
 - útok bez vyhlášení války (−30 % síly) jako volba u útoku,
 - **nejmíň kol**: dohledá nejmenší počet kol do verbu, se kterým plán ještě projde,
 - útočné stavby na zkoušku: zapni je u zdroje a hned vidíš, o kolik by zesílil útok,
+- **Porodnost**: sýpka a háj na zkoušku k verbu max (co v zemi stojí, se pozná samo)
+  a porodnost země podle kouzel,
 - **Střet!**: na zem, o kterou se pere víc útočníků, se nic nepošle přesunem,
 - **max** u útoku: v té zemi naverbovat na doraz a přebytek poslat právě tou větví;
   se zapnutým maxem na víc větvích se přebytek mezi ně rozdělí,

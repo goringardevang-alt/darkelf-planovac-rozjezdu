@@ -28,7 +28,8 @@ nebo **⚠ počet chyb**.
 3. **hrdina** — tvoji hrdinové ve zdrojích; útok a % jdou přepsat
 4. **Budget rozjezd** — Navrhni použije co nejméně rytířů
 5. **Max verb** — Navrhni naverbuje, co limit a rozpočet dovolí
-6. **Útočné stavby** — ukáže u zdrojů stavby na zkoušku (kapitola 6)
+6. **Útočné stavby** — ukáže u zdrojů stavby na zkoušku (kapitola 6); hned za ním
+   je **Porodnost** — sýpka a háj na zkoušku k verbu max (taky kapitola 6)
 7. **Navrhni** — rozpočítá celý plán
 8. **roletka cíle** — sousední neutrálky, od nejslabší; vedle ní **⊕** vloží tu,
    na které vlevo stojíš
@@ -170,6 +171,23 @@ z té země, takže hned vidíš, jestli ti chybějící útok dožene. Nikde se
 jestli tam opravdu stojí — rozhoduješ ty. Bonus patří zemi, ze které útok vyráží, takže
 na další dny (útok z čerstvě dobyté země) nemá vliv.
 
+### Porodnost: sýpka a háj na zkoušku
+
+Verb max se počítá z obyvatel po kolech do verbu, a ti rostou podle toho, co v zemi stojí.
+Bez sýpky proto vychází menší, než kolik naverbuješ, když ji dnes postavíš. Tlačítko
+**Porodnost** ukáže u každého zdroje:
+
+- **porodnost N %** — porodnost země podle kouzel (100 % běžně, 200 % Spokojenost,
+  50 % Nespokojenost). Jen pro informaci, neklikne se.
+- **Sýpka** (+2 obyvatelé za kolo) a **Magický háj** (+1). Co v zemi už stojí, svítí
+  samo s ✓ a vypnout nejde. Ostatní zapneš na zkoušku: počítá se od prvního kola, jako
+  bys stavbu postavil hned, a zvedne verb max i to, s čím počítá Navrhni.
+- Háj můžou stavět jen **Enti**, používat ho ale smí všichni. U ostatních ras se proto
+  rozsvítí jen ten, který v zemi už stojí (třeba v dobyté zemi).
+
+Počítá se jen se zapnutým tlačítkem Porodnost; vypnutím se vrátíš ke skutečnému stavu.
+Cena jde jen do řádku **Stavby**, rozpočet nehlídá.
+
 ## 7. Verb, domy, rozpočet
 
 - **Naverbovat**: kolik a za kolik zlata a many.
@@ -182,8 +200,8 @@ na další dny (útok z čerstvě dobyté země) nemá vliv.
   zbývající kola dnes. Zapni **nejmíň** a Navrhni dohledá nejmenší počet kol, se kterým
   plán ještě projde, a zapíše ho sem — kolo navíc bývá cennější než pár jednotek.
 - **Rozpočet**: kolik zlata (verb i domy) a many můžeš dnes dát. Prázdné = nehlídá se.
-- **Stavby** v souhrnu: co by stály zapnuté útočné stavby a cechy, které si verb vynutí
-  (Cech války u dvojek, Cech magie u trojek). Je to **jen informace**, do rozpočtu se to
+- **Stavby** v souhrnu: co by stály zapnuté útočné stavby, sýpka a háj na zkoušku a cechy,
+  které si verb vynutí (Cech války u dvojek, Cech magie u trojek). Je to **jen informace**, do rozpočtu se to
   nepočítá.
 - **Celkem**: cena za verb a domy dohromady, počet kol (a kolik jich oproti stropu ušetříš),
   celkové ztráty a stavby jako částka navíc. Export má na konci stejný blok `── CELKEM ──`.
