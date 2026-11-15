@@ -28,8 +28,8 @@ nebo **⚠ počet chyb**.
 3. **hrdina** — tvoji hrdinové ve zdrojích; útok a % jdou přepsat
 4. **Budget rozjezd** — Navrhni použije co nejméně rytířů
 5. **Max verb** — Navrhni naverbuje, co limit a rozpočet dovolí
-6. **Útočné stavby** — ukáže u zdrojů stavby na zkoušku (kapitola 6); hned za ním
-   je **Porodnost** — sýpka a háj na zkoušku k verbu max (taky kapitola 6)
+6. **Útočné stavby** a **Porodnost** — u zdrojů útočné stavby na zkoušku, resp. sýpka
+   a háj na zkoušku k verbu max (na obrázku zapnutá, řádek pod Zdrojem 1; kapitola 6)
 7. **Navrhni** — rozpočítá celý plán
 8. **roletka cíle** — sousední neutrálky, od nejslabší; vedle ní **⊕** vloží tu,
    na které vlevo stojíš
