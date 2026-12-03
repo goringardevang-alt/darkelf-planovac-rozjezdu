@@ -26,6 +26,10 @@ a ztrátami.
 - **Střet!**: na zem, o kterou se pere víc útočníků, se nic nepošle přesunem,
 - **max** u útoku: v té zemi naverbovat na doraz a přebytek poslat právě tou větví;
   se zapnutým maxem na víc větvích se přebytek mezi ně rozdělí,
+- **plán na mapě**: při otevřeném okně kreslí útoky a přesuny plánu jako šipky (po Navrhni
+  se sílou), odeslané útoky z plánu označí ✓/✗,
+- **⤳ kreslit**: plán se dá naklikat přímo na mapě, tažením ze své země na sousední
+  neutrálku (pravý klik na šipku krok smaže),
 - na stránce **Vojsko** jedním klikem vyplní útok podle plánu (odeslat musíš sám),
 - ukazuje, které útoky z plánu už letí (✓), a odeslané kroky zamkne (🔒),
 - export plánu do textu (třeba pro Discord) a **kostra** plánu na jeden řádek, kterou
@@ -59,7 +63,8 @@ zemí**, takže ti nepřepne „aktuální zem" ve hře a útok ani nákup nesko
 Na stránce Vojsko jen vyplní políčka, která tam vidíš, a **nic neodešle**.
 Nic se neposílá mimo hru.
 
-Plán se ukládá v prohlížeči (po lize, 7 dní).
+Plán se ukládá v prohlížeči (po lize) a platí na dny, na které je naplánovaný, počítáno
+od dne, kdy ho založíš. Po jeho posledním dni (nebo v novém věku) začne okno s čistým plánem.
 
 ## Když máš i jiné Dark Elf skripty
 

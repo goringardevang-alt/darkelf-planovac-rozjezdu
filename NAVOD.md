@@ -251,4 +251,24 @@ z dobyté země). **Klik** vyplní jednotky, rytíře, hrdinu, cíl i typ akce.
   která přeposílala, posílá do dnešních útoků. Cesta útoku, který neprošel, se vynechá.
   V průběhu dne se plán neposouvá.
 - Plán připravený večer dopředu se po přepočtu neposune ani nezamkne, dokud z něj nic
-  neodejde.
+  neodejde. Na dnešek přejde jen jednou: plán, ze kterého ani druhý den nic neodešlo,
+  se bere jako opuštěný.
+- **Konec plánu:** plán platí na tolik dní, na kolik je naplánovaný, počítáno od dne, kdy
+  ho založíš (klidně 8. den). Po jeho posledním dni, nebo když začne nový věk, okno začne
+  s čistým plánem a zdroji z tvých současných zemí.
+- Když zdrojová zem plánu už není tvoje (ztracená zem), zdroj se sám přepne na tvou
+  volnou zem a cíle, kam z ní nedosáhneš, zůstanou v roletce jako „(nesousedí)".
+
+## 12. Plán na mapě
+
+- **Šipky:** dokud je okno otevřené (i malé nebo sbalené), kreslí se plán na mapu.
+  Útoky barvou podle dne (dnes, zítra, pozítří), po **Navrhni** s odznakem síly;
+  přesuny a přeposílky modře, také až po Navrhni. Po najetí myší na šipku bublina
+  s krokem a dnem. Odeslaný útok z plánu se kreslí plnou čarou s ✓ (stačí) nebo ✗.
+  Zavřením okna šipky zmizí.
+- **⤳ kreslit** (v hlavičce okna) přepne okno na malé a na tvých zemích se sousední
+  neutrálkou ukáže tečky. **Táhni** z tečky na neutrálku: dosažitelné neutrálky se při
+  tahu zvýrazní kroužkem s potřebným útokem. Tah ze země = dnešní útok (z jiné tvé
+  země ji přidá jako zdroj), tah z cíle = zítřejší krok téže cesty. **Pravý klik**
+  na šipku útoku ho smaže i s navazujícím krokem, **Esc** zruší rozdělaný tah.
+  Čísla pak dopočítá Navrhni v okně.

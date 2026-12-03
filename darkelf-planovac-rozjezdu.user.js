@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Dark Elf - Plánovač rozjezdů
 // @namespace    https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu
-// @version      1.94
-// @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.46.
+// @version      1.98
+// @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.51.
 // @author       Gorin & Claude
 // @match        https://www.darkelf.cz/*
 // @match        https://www.darkelf.sk/*
@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 // ─────────────────────────────────────────────────────────────
-// Dark Elf - Plánovač rozjezdů v1.94 (s Core Utils v2.46)
+// Dark Elf - Plánovač rozjezdů v1.98 (s Core Utils v2.51)
 //
 // Sestavený soubor — needituj ho, po aktualizaci by se změny ztratily.
 // Chyba nebo nápad: https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu/issues
@@ -25,7 +25,7 @@ if (!window.DarkElfUtils) {
     'use strict';
 
     window.DarkElfUtils = {
-        VERSION: '2.46',
+        VERSION: '2.51',
 
         getLeague: function() {
             const isValid = (val) => val && val !== '0' && val.toLowerCase() !== 'default' && val !== '';
@@ -55,6 +55,35 @@ if (!window.DarkElfUtils) {
             if (isValid(fallback)) return fallback.toUpperCase();
 
             return 'DEFAULT';
+        },
+
+        getGameLeague: function() {
+            const isValid = (val) => val && val !== '0' && val.toLowerCase() !== 'default';
+            const zVolani = (b) => {
+                const m = b && /(?:PageLoad|mapStart|sendTextAreaSpells)\(\s*['"]([^'"]+)['"]/
+                    .exec(b.getAttribute('onload') || '');
+                return m && isValid(m[1]) ? m[1] : null;
+            };
+            try {
+
+                let l = zVolani(document.body);
+                if (l) return l;
+                const tl = document.getElementById('b_send_selected');
+                const m = tl && /sendTextAreaSpells\(\s*['"]([^'"]+)['"]/.exec(tl.getAttribute('onclick') || '');
+                if (m && isValid(m[1])) return m[1];
+
+                const rodic = window.parent;
+                for (let i = 0; rodic && i < rodic.frames.length; i++) {
+                    try { l = zVolani(rodic.frames[i].document.body); } catch (e) { l = null; }
+                    if (l) return l;
+                }
+            } catch (e) {  }
+
+            try {
+                const api = localStorage.getItem('de_league_api');
+                if (isValid(api)) return api;
+            } catch (e) {  }
+            return this.getLeague();
         },
 
         fetchPage: async function(url, ttlSekund) {
@@ -1206,7 +1235,7 @@ if (!window.DarkElfUtils) {
             if (recs.length) {
                 let stav = null;
                 try {
-                    stav = this._volneDomy(await window.DarkElfUtils.fetchPage('/auto_domy.asp'));
+                    stav = this._volneDomy(await window.DarkElfUtils.fetchPage(window.DarkElfUtils.AutoDomyAPI.URL));
                 } catch (e) {
                     console.debug('[RoundGuard] ověření domů selhalo', e && e.message);
                 }
@@ -1239,21 +1268,65 @@ if (!window.DarkElfUtils) {
 
         _volneDomy: function(doc) {
             const out = new Map();
-            if (!doc) return out;
+            const zeme = window.DarkElfUtils.AutoDomyAPI.parse(doc);
+            Object.keys(zeme).forEach(id => {
+                const z = zeme[id];
+                if (z.volne != null) out.set(parseInt(id, 10), { volne: z.volne, pribude: z.pribude });
+            });
+            return out;
+        }
+    };
+
+    window.DarkElfUtils.AutoDomyAPI = {
+        URL: '/auto_domy.asp',
+
+        parse: function(doc) {
+            const out = {};
+            if (!doc || !doc.querySelectorAll) return out;
+            const ted = Date.now();
             doc.querySelectorAll('form[name="form_domy"] table tr').forEach(tr => {
                 const a = tr.querySelector('a[href^="e.asp?id="]');
                 const m = a && (a.getAttribute('href') || '').match(/id=(\d+)/);
                 if (!m) return;
                 const id = parseInt(m[1], 10);
-                const hSpan = doc.getElementById('es' + id + 'h');
-                const bunka = hSpan && hSpan.closest('td');
-                const vm = bunka && (bunka.textContent || '').match(/\((\d+)\)/);
-                if (!vm) return;
+                const rec = { id: id, name: (a.textContent || '').trim(),
+                              domu: null, volne: null, obyvatel: null, pribude: null,
+                              war1: null, war2: null, war3: null, at: ted };
+
+                for (let t = 1; t <= 3; t++) {
+                    const odkaz = tr.querySelector('a[href*="a.asp?f=' + t + '"]');
+                    if (!odkaz) continue;
+                    const n = (odkaz.textContent || '').match(/\d+/g);
+                    rec['war' + t] = n ? n.reduce((s, x) => s + parseInt(x, 10), 0) : 0;
+                }
+
                 const plus = tr.querySelector('span[style*="color:#33AA33"]');
                 const pm = plus && (plus.textContent || '').match(/\+\s*(\d+)/);
-                out.set(id, { volne: parseInt(vm[1], 10), pribude: pm ? parseInt(pm[1], 10) : null });
+                if (pm) rec.pribude = parseInt(pm[1], 10);
+
+                const hSpan = doc.getElementById('es' + id + 'h');
+                if (hSpan) {
+                    const dv = parseInt((hSpan.textContent || '').replace(/\D/g, ''), 10);
+                    if (!isNaN(dv)) rec.domu = dv;
+                    const bunka = hSpan.closest('td');
+                    if (bunka) {
+                        const vm = (bunka.textContent || '').match(/\((\d+)\)/);
+                        if (vm) rec.volne = parseInt(vm[1], 10);
+                        const vedle = bunka.nextElementSibling;
+                        const om = vedle && (vedle.textContent || '').match(/\d+/);
+                        if (om) rec.obyvatel = parseInt(om[0], 10);
+                    }
+                }
+                out[id] = rec;
             });
             return out;
+        },
+
+        fetch: async function() {
+            let doc = null;
+            try { doc = await window.DarkElfUtils.fetchPage(this.URL); }
+            catch (e) { console.warn('DarkElfUtils.AutoDomyAPI.fetch:', e && e.message); return null; }
+            return doc ? this.parse(doc) : null;
         }
     };
 
@@ -1479,7 +1552,11 @@ if (!window.DarkElfUtils) {
             'uzdravko':   'Uzdravení',
             'zmrtko':     'Zmrtvýchvstání',
 
-            'vir':        'Magický vír'
+            'vir':        'Magický vír',
+
+            'napoj':      'Nápoj lásky',
+            'pp':         'Příznivé počasí',
+            'vms':        'Magický štít velký'
         },
 
         ZKRATKA: {
@@ -1499,6 +1576,7 @@ if (!window.DarkElfUtils) {
             'Smrtící démon':       'SmD',
             'Černá smrt':          'ČS',
             'Magický štít velký':  'MŠV',
+            'Nápoj lásky':         'nápoj',
             'Vojenský štít velký': 'VŠV',
             'Pás zmatení':         'PZ',
             'Magický vír':         'vír'
@@ -1706,18 +1784,23 @@ if (!window.DarkElfUtils) {
                 const c = C.get('api', this._CACHE);
                 if (c) return c;
             }
+            const nahrada = () => {
+                const c = C.get('api', this._CACHE);
+                return c ? Object.assign({}, c, { stara: true }) : null;
+            };
             try {
                 const doc = await window.DarkElfUtils.fetchPage(this.URL);
-                if (!doc) return C.get('api', this._CACHE) || null;
+                if (!doc) return nahrada();
                 const data = this.parse(doc);
 
-                if (!data.kouzla.length && !data.clenove.length) return C.get('api', this._CACHE) || null;
+                if (!data.kouzla.length && !data.clenove.length) return nahrada();
+                data.cas = Date.now();
 
                 C.set('api', this._CACHE, data);
                 return data;
             } catch (e) {
                 console.warn('DarkElfUtils.SpellsCastAPI.fetch:', e.message);
-                return C.get('api', this._CACHE) || null;
+                return nahrada();
             }
         },
 
@@ -1964,13 +2047,16 @@ if (!window.DarkElfUtils) {
     async function nactiHrdinu(id) {
 
         const zCache = window.DarkElfUtils.HeroStaty.get(id);
-        if (zCache) return zCache;
+
+        if (zCache && zCache.verze === 2) return zCache;
 
         const doc = await window.DarkElfUtils.fetchPage('/hero.asp?h=' + id);
         if (!doc) return null;
 
-        const h = { id: id, jmeno: null, majitel: null, majitelId: null, stav: null,
-                    utok: 0, obrana: 0, pctUtok: 0, pctObrana: 0, precteno: false };
+        const h = { id: id, verze: 2, jmeno: null, majitel: null, majitelId: null, stav: null,
+                    zeme: null, zemeId: null,
+                    utok: 0, obrana: 0, pctUtok: 0, pctObrana: 0, pctMagObrana: 0, sk: 0,
+                    precteno: false };
 
         const portret = doc.querySelector('a[href*="artefacts_list.asp?h="]');
         const jmenoTd = portret && portret.closest('td') && portret.closest('td').nextElementSibling;
@@ -1992,6 +2078,16 @@ if (!window.DarkElfUtils) {
                 if (m) h.majitelId = m[1];
             } else if (popisek === 'stav') {
                 h.stav = hodnota.textContent.trim();
+            } else if (popisek === 'země' || popisek === 'zeme') {
+
+                h.zeme = hodnota.textContent.replace(/\u00a0/g, ' ').trim() || null;
+                const odkaz = hodnota.querySelector('a[href*="mapa.asp?zeme="]');
+                const m = odkaz && odkaz.getAttribute('href').match(/zeme=(\d+)/);
+                if (m) h.zemeId = m[1];
+            } else if (popisek.indexOf('mag. obrana') === 0) {
+                if (cisla.length) h.pctMagObrana = parseInt(cisla[0], 10) || 0;
+            } else if (popisek.indexOf('síla kouzla') === 0 || popisek.indexOf('sila kouzla') === 0) {
+                if (cisla.length) h.sk = parseInt(cisla[0], 10) || 0;
             } else if (popisek.indexOf('tok a obrana') >= 0) {
                 h.precteno = true;
                 if (cisla.length >= 2) { h.utok = parseInt(cisla[0], 10) || 0; h.obrana = parseInt(cisla[1], 10) || 0; }
@@ -2086,6 +2182,263 @@ if (!window.DarkElfUtils) {
     if (currentLeague !== 'DEFAULT' && !window.location.pathname.includes('login') && !window.location.pathname.includes('ligy.asp')) {
         localStorage.setItem("de_last_known_league", currentLeague);
     }
+
+    window.DarkElfUtils.MapArrows = (function () {
+        const NS = 'http://www.w3.org/2000/svg';
+        const ID_VRSTVY = 'de-bm-sipky';
+        const BARVY = { 4: '#ffb020', 3: '#ff5555', 1: '#5bc0ff' };
+        const BARVA_JINA = '#f2f2f2';
+        const BARVY_DNU = ['#ffb020', '#ff7a3d', '#e8577a'];
+        const OK = '#62d26f', CHYBI = '#ff5555';
+        const POZICE_ODZNAKU = [0.3, 0.7, 0.5];
+        const USEKU_TRASY = 16;
+        const zdroje = {};
+        let vrstva = null, skupina = null, nakreslene = [];
+
+        const prvek = (tag, a) => {
+            const el = document.createElementNS(NS, tag);
+            for (const k in a) if (a[k] !== null && a[k] !== undefined) el.setAttribute(k, a[k]);
+            return el;
+        };
+        const mapa = () => document.getElementById('maps');
+
+        function stredZeme(id) {
+            const m = mapa(), land = document.getElementById('x' + id);
+            if (!m || !land) return null;
+            const a = m.getBoundingClientRect(), r = land.getBoundingClientRect();
+            return {
+                x: r.left - a.left - m.clientLeft + m.scrollLeft + r.width / 2,
+                y: r.top - a.top - m.clientTop + m.scrollTop + r.height / 2,
+            };
+        }
+
+        function trasa(z, kam, pruh) {
+            const dx = kam.x - z.x, dy = kam.y - z.y, delka = Math.hypot(dx, dy);
+            if (delka < 1) return null;
+            const zaklad = Math.min(38, delka * 0.16);
+            const prohnuti = zaklad + pruh * Math.max(zaklad, 24);
+            const cx = (z.x + kam.x) / 2 - dy / delka * prohnuti;
+            const cy = (z.y + kam.y) / 2 + dx / delka * prohnuti;
+            const bod = (t) => ({
+                x: (1 - t) * (1 - t) * z.x + 2 * t * (1 - t) * cx + t * t * kam.x,
+                y: (1 - t) * (1 - t) * z.y + 2 * t * (1 - t) * cy + t * t * kam.y,
+            });
+            const tz = POZICE_ODZNAKU[pruh % POZICE_ODZNAKU.length], o = bod(tz);
+            return { d: `M ${z.x} ${z.y} Q ${cx} ${cy} ${kam.x} ${kam.y}`, x: o.x, y: o.y, tz, bod };
+        }
+
+        function vzdalenostOdTrasy(t, x, y) {
+            let nejmene = Infinity, a = t.bod(0);
+            for (let i = 1; i <= USEKU_TRASY; i++) {
+                const b = t.bod(i / USEKU_TRASY);
+                const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
+                const k = d2 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / d2)) : 0;
+                nejmene = Math.min(nejmene, Math.hypot(x - a.x - k * dx, y - a.y - k * dy));
+                a = b;
+            }
+            return nejmene;
+        }
+
+        function zajistiVrstvu(m) {
+            if (!vrstva) {
+                vrstva = prvek('svg', {});
+                vrstva.id = ID_VRSTVY;
+
+                vrstva.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;'
+                    + 'pointer-events:none;z-index:15';
+                const defs = prvek('defs', {});
+                const hrot = (id, barva, sirka, vyska) => {
+                    const h = prvek('marker', { id, viewBox: '0 0 9 8', refX: '7.5', refY: '4', orient: 'auto',
+                        markerUnits: 'userSpaceOnUse', markerWidth: sirka, markerHeight: vyska });
+                    h.appendChild(prvek('path', { d: 'M0 0 L9 4 L0 8 L3 4 Z', fill: barva }));
+                    defs.appendChild(h);
+                };
+                Object.keys(BARVY).map((typ) => [typ, BARVY[typ]]).concat([['jiny', BARVA_JINA]]).forEach(([typ, barva]) => {
+                    hrot(`de-bm-hrot-${typ}-moje`, barva, 17, 15);
+                    hrot(`de-bm-hrot-${typ}-spojenec`, barva, 11, 10);
+                });
+                BARVY_DNU.forEach((barva, d) => hrot(`de-ma-hrot-den${d}`, barva, 17, 15));
+                vrstva.appendChild(defs);
+                skupina = prvek('g', {});
+                vrstva.appendChild(skupina);
+            }
+            if (vrstva.parentNode !== m) m.appendChild(vrstva);
+        }
+
+        const jeMoje = (s) => !!(s.plan || s.muj);
+        const klicUtoku = (s) => [s.z, s.do, s.typ, s.hrac === undefined ? '' : s.hrac, s.muj ? 1 : 0].join(':');
+
+        function slij() {
+            const skutecne = [], plany = [], videne = new Set();
+            Object.keys(zdroje).forEach((jmeno) => zdroje[jmeno].forEach((s) => {
+                if (!s || s.z === null || s.z === undefined || s.do === null || s.do === undefined) return;
+                if (s.plan) { plany.push(Object.assign({}, s, { druh: 'plan' })); return; }
+                const k = klicUtoku(s);
+                if (videne.has(k)) return;
+                videne.add(k);
+                skutecne.push(Object.assign({}, s, { druh: 'bezPlanu' }));
+            }));
+            const zbyle = [];
+            plany.forEach((p) => {
+                const u = skutecne.find((s) => s.muj && s.druh === 'bezPlanu'
+                    && String(s.z) === String(p.z) && String(s.do) === String(p.do) && s.typ === p.typ);
+                if (u) { u.druh = 'sPlanem'; u.planem = p; } else zbyle.push(p);
+            });
+
+            skutecne.sort((a, b) => Number(!!a.muj) - Number(!!b.muj) || (b.typ || 0) - (a.typ || 0));
+            return skutecne.concat(zbyle);
+        }
+
+        function pruhy(seznam) {
+            const obsazeno = new Map(), out = new Map();
+            seznam.filter(jeMoje).concat(seznam.filter((s) => !jeMoje(s))).forEach((s) => {
+                const k = s.z + '>' + s.do, p = obsazeno.get(k) || 0;
+                obsazeno.set(k, p + 1);
+                out.set(s, p);
+            });
+            return out;
+        }
+
+        function cara(s, t) {
+            if (s.druh === 'plan') {
+                const den = Math.max(0, Math.min(2, s.den || 0));
+                const prisun = s.typ === 1;
+                const barva = prisun ? BARVY[1] : BARVY_DNU[den];
+                const g = prvek('g', { class: 'de-ma-plan', 'data-z': s.z, 'data-do': s.do, 'data-stitek': s.stitek });
+                g.style.filter = 'drop-shadow(0 0 1px #000)';
+                g.appendChild(prvek('path', {
+                    class: 'de-ma-cara', 'data-typ': s.typ, d: t.d, fill: 'none', stroke: barva, 'stroke-linecap': 'round',
+                    'stroke-width': prisun ? 2.2 : 3, 'stroke-dasharray': '9 6',
+                    'marker-end': prisun ? 'url(#de-bm-hrot-1-moje)' : `url(#de-ma-hrot-den${den})`,
+                }));
+                return g;
+            }
+            const barva = BARVY[s.typ] || BARVA_JINA;
+            const typ = BARVY[s.typ] ? s.typ : 'jiny';
+            const g = prvek('g', {
+                class: 'de-bm-sipka ' + (s.muj ? 'de-bm-sipka-moje' : 'de-bm-sipka-spojenec'),
+                'data-z': s.z, 'data-do': s.do,
+            });
+            g.style.filter = 'drop-shadow(0 0 1px #000)';
+            const p = prvek('path', {
+                class: 'de-bm-cara', 'data-typ': s.typ, d: t.d, fill: 'none', stroke: barva, 'stroke-linecap': 'round',
+                'stroke-width': s.muj ? 3.4 : 1.6,
+                'marker-end': `url(#de-bm-hrot-${typ}-${s.muj ? 'moje' : 'spojenec'})`,
+            });
+            if (!s.muj) p.setAttribute('stroke-dasharray', '6 4');
+            g.appendChild(p);
+            return g;
+        }
+
+        function obsahOdznaku(s) {
+            if (s.druh === 'plan') {
+                if (s.sila === null || s.sila === undefined) return null;
+                const okraj = s.typ === 1 ? BARVY[1] : (s.stav === 'chybi' ? CHYBI : OK);
+                return { text: String(s.sila), okraj, moje: true, carky: '3 2', tlustsi: false, trida: 'de-ma-odznak' };
+            }
+            if (!s.odznak || s.sila === null || s.sila === undefined) return null;
+            let text = String(s.sila), okraj = BARVY[s.typ] || BARVA_JINA, tlustsi = false;
+            if (s.druh === 'sPlanem' && s.planem.potreba !== null && s.planem.potreba !== undefined) {
+                const stacilo = s.sila >= s.planem.potreba;
+                text += stacilo ? ' ✓' : ' ✗';
+                okraj = stacilo ? OK : CHYBI;
+                tlustsi = true;
+            }
+            return {
+                text, okraj, moje: !!s.muj, carky: s.muj ? null : '3 2', tlustsi,
+                trida: 'de-bm-odznak ' + (s.muj ? 'de-bm-odznak-moje' : 'de-bm-odznak-spojenec') + (s.druh === 'sPlanem' ? ' de-ma-splanem' : ''),
+            };
+        }
+
+        function odznak(s, o, bod) {
+            const g = prvek('g', { class: o.trida, 'data-z': s.z, 'data-do': s.do, 'data-typ': s.typ,
+                'data-hrac': s.plan ? null : (s.hrac === null || s.hrac === undefined ? '' : s.hrac) });
+            g.style.filter = 'drop-shadow(0 0 1px #000)';
+            const [pismo, , , vyska] = o.moje ? [12.5, 8.5, 13, 18] : [10.5, 7, 9, 14];
+            const ramecek = prvek('rect', {
+                x: bod.x - o.sirka / 2, y: bod.y - vyska / 2, width: o.sirka, height: vyska, rx: o.moje ? 6 : 4,
+                fill: '#170a05', stroke: o.okraj, 'stroke-width': o.tlustsi ? 2.4 : (o.moje ? 1.5 : 1.2),
+            });
+            if (o.carky) ramecek.setAttribute('stroke-dasharray', o.carky);
+            g.appendChild(ramecek);
+            const popis = prvek('text', {
+                x: bod.x, y: bod.y + 0.5, fill: '#fff', 'font-family': 'Arial', 'font-size': pismo, 'font-weight': 'bold',
+                'text-anchor': 'middle', 'dominant-baseline': 'central',
+            });
+            popis.textContent = o.text;
+            g.appendChild(popis);
+            return g;
+        }
+
+        function kresli() {
+            const m = mapa();
+            if (!m) return;
+            const seznam = slij(), pruh = pruhy(seznam);
+            const sipky = [], odznakySpojencu = [], odznaky = [], obsazeno = [];
+            nakreslene = [];
+            seznam.forEach((s) => {
+                const a = stredZeme(s.z), b = stredZeme(s.do);
+                const t = a && b ? trasa(a, b, pruh.get(s)) : null;
+                if (!t) return;
+                nakreslene.push({ s, t });
+                sipky.push(cara(s, t));
+            });
+
+            const prekryva = (r) => obsazeno.some((q) => r.x < q.x + q.w + 2 && q.x < r.x + r.w + 2 && r.y < q.y + q.h + 2 && q.y < r.y + r.h + 2);
+            const umisti = (o, t) => {
+                let nej = null;
+                for (const krok of [0, 0.08, -0.08, 0.16, -0.16, 0.24, -0.24, 0.32, -0.32]) {
+                    const p = t.bod(Math.max(0.12, Math.min(0.88, t.tz + krok)));
+                    const r = { x: p.x - o.sirka / 2, y: p.y - o.vyska / 2, w: o.sirka, h: o.vyska };
+                    if (!nej) nej = { p, r };
+                    if (!prekryva(r)) { nej = { p, r }; break; }
+                }
+                obsazeno.push(nej.r);
+                return nej.p;
+            };
+            const sOdznakem = nakreslene.map((n) => ({ n, o: obsahOdznaku(n.s) })).filter((x) => x.o);
+            sOdznakem.forEach(({ o }) => {
+                const [, znak, okraj, vyska] = o.moje ? [12.5, 8.5, 13, 18] : [10.5, 7, 9, 14];
+                o.sirka = o.text.length * znak + okraj;
+                o.vyska = vyska;
+            });
+            sOdznakem.filter((x) => x.o.moje).concat(sOdznakem.filter((x) => !x.o.moje)).forEach(({ n, o }) => {
+                (o.moje ? odznaky : odznakySpojencu).push(odznak(n.s, o, umisti(o, n.t)));
+            });
+            if (!sipky.length) {
+                if (vrstva) vrstva.remove();
+                return;
+            }
+            zajistiVrstvu(m);
+
+            skupina.replaceChildren(...sipky, ...odznakySpojencu, ...odznaky);
+        }
+
+        return {
+
+            set: function (jmeno, sipky) {
+                zdroje[jmeno] = Array.isArray(sipky) ? sipky : [];
+                kresli();
+            },
+
+            prekresli: kresli,
+
+            vrstva: function () { return vrstva; },
+
+            naBode: function (x, y, dosah, filtr) {
+                let nej = null, d = dosah;
+                nakreslene.forEach((n) => {
+                    if (filtr && !filtr(n.s)) return;
+                    const v = vzdalenostOdTrasy(n.t, x, y);
+                    if (v <= d) { d = v; nej = n.s; }
+                });
+                return nej;
+            },
+            stredZeme: stredZeme,
+            BARVY: BARVY,
+            BARVY_DNU: BARVY_DNU,
+        };
+    })();
 
     document.addEventListener('click', function(e) {
         if (localStorage.getItem('de_picker_mode') === 'hero') {
@@ -3167,11 +3520,34 @@ if (!window.DarkElfUtils) {
                 ? 'chybí ' + moznosti.map(m => '+' + rjKusu(m.n, m.t) + (viceZdroju ? ' v ' + rjJmenoZdroje(m.zi) : '')).join(' nebo ') + ' (' + kde + ')'
                 : kde + ' nevyjde ani s ' + RJ_STROP_POSILY + ' jednotkami navíc';
         }
+
+        const preposli = v.chyby.length ? rjZkusPreposilani(P, st, vz, r.d) : [];
+        const preposliTxt = preposli.length ? ' · s přeposíláním z ' + preposli.join(' nebo z ') + ' by vyšlo' : '';
         P.navrhInfo = !v.chyby.length
             ? `Navrhni: vychází · ${verbTxt}${kolTxt} · padne ${rjTri(padli)}${rytirTxt}${hrdinaTxt}`
             : chybiTxt
-                ? `Navrhni: nevyšlo — ${chybiTxt}${hrdinaTxt}`
-                : `Navrhni: nevyšlo — ${v.chyby.length} ${v.chyby.length === 1 ? 'chyba' : 'chyb'} (viz níž)`;
+                ? `Navrhni: nevyšlo — ${chybiTxt}${hrdinaTxt}${preposliTxt}`
+                : `Navrhni: nevyšlo — ${v.chyby.length} ${v.chyby.length === 1 ? 'chyba' : 'chyb'} (viz níž)${preposliTxt}`;
+    }
+
+    function rjZkusPreposilani(P, st, vz, d) {
+        const S = P.sloty, cile = rjCileStruktury(P, st), kandidati = [];
+        for (let dd = 0; dd + 1 < st.dny; dd++) {
+            st.den[dd].forEach(x => {
+                if (!S[x] || !S[x].zem || !rjUtociDal(S[x])) return;
+                if (dd > 0 && !(cile[dd] || []).includes(x)) return;
+                const y = st.dalsi[x];
+                if (y && S[y] && S[y].zem) return;
+                if ((cile[dd + 1] || []).some(c => rjDojde(rjJdeZKroku(P, x, c, d.jde)) && !rjStret(P, c))) kandidati.push(x);
+            });
+        }
+        if (!kandidati.length) return [];
+        const zaloha = JSON.stringify({ sloty: P.sloty, rozdel: P.rozdel, kolNavrh: P.kolNavrh });
+        const vrat = () => { const o = JSON.parse(zaloha); P.sloty = o.sloty; P.rozdel = o.rozdel; P.kolNavrh = o.kolNavrh; };
+        return kandidati.filter(x => {
+            P.sloty[x].dal = 'presun';
+            try { return !rjNavrhniBeh(P, vz).v.chyby.length; } finally { vrat(); }
+        });
     }
 
     function rjNavrhniBeh(P, vz) {
@@ -3463,8 +3839,12 @@ if (!window.DarkElfUtils) {
     const RJ_NS = 'rozjezd', RJ_KLIC = 'plan', RJ_KLIC_VLASTNI = 'plan-vlastni', RJ_KLIC_REZIM = 'vlastni';
     const rjKlic = () => rjVlastni ? RJ_KLIC_VLASTNI : RJ_KLIC;
 
+    const RJ_PLATNOST = 3 * 24 * 3600 * 1000;
+
     const RJ_NARUST = 18, RJ_OBYV_DEN = 1;
     let rjPlan = null, rjData = null, rjOkno = null, rjKoren = null;
+
+    let rjKarta = false;
     let rjPocita = false;
 
     let rjHrdinove = null, rjHrdinoveZ = null, rjHrdinoveKdy = 0;
@@ -3550,7 +3930,7 @@ if (!window.DarkElfUtils) {
     }
 
     function rjUloz() {
-        window.DarkElfUtils.Cache.set(RJ_NS, rjKlic(), rjPlan, Date.now() + 7 * 24 * 3600 * 1000);
+        window.DarkElfUtils.Cache.set(RJ_NS, rjKlic(), rjPlan, Date.now() + RJ_PLATNOST);
     }
 
     async function rjNactiData() {
@@ -3739,19 +4119,12 @@ if (!window.DarkElfUtils) {
         rjRustNacita = true;
         const rust = { zeme: {} };
         try {
-            const doc = await window.DarkElfUtils.fetchPage('/auto_domy.asp');
-            if (!doc) throw new Error('prázdná odpověď');
-            Array.from(doc.querySelectorAll('[id^="es"]')).forEach(h => {
-                const m0 = /^es(\d+)h$/.exec(h.id);
-                if (!m0) return;
-                const td = h.closest('td');
-                const tr = td && td.closest('tr');
-                const obyvTd = td && td.nextElementSibling;
-                const m = obyvTd && (obyvTd.textContent || '').match(/\d+/);
-                const pr = tr && tr.querySelector('span[style*="color:#33AA33"]');
-                const pm = pr && (pr.textContent || '').match(/\+\s*(\d+)/);
-                rust.zeme[m0[1]] = { domu: parseInt((h.textContent || '').replace(/\D/g, ''), 10),
-                                     obyv: m ? parseInt(m[0], 10) : null, pribude: pm ? parseInt(pm[1], 10) : null };
+
+            const zeme = await window.DarkElfUtils.AutoDomyAPI.fetch();
+            if (!zeme) throw new Error('prázdná odpověď');
+            Object.keys(zeme).forEach(id => {
+                const z = zeme[id];
+                rust.zeme[id] = { domu: z.domu, obyv: z.obyvatel, pribude: z.pribude };
             });
             rjRust = rust;
         } catch (e) {
@@ -4318,7 +4691,7 @@ if (!window.DarkElfUtils) {
             const sel = n.id === String(s.zem);
             if (sel) jeVSeznamu = true;
             const kdo = sel ? [] : jinde(n.id);
-            opts.push(`<option value="${n.id}"${sel ? ' selected' : ''}${kdo.length ? ' disabled' : ''}>${rjEsc(n.jmeno)} · ${n.pu}${n.bonus ? ' (+' + n.bonus + ' %)' : ''}${kdo.length ? ' (v plánu: ' + kdo.join(', ') + ')' : ''}</option>`);
+            opts.push(`<option value="${n.id}"${sel ? ' selected' : ''}${kdo.length ? ' disabled' : ''}>${rjEsc(n.jmeno)} · ${n.pu}${n.bonus ? ' (' + (n.bonus > 0 ? '+' : '') + n.bonus + ' %)' : ''}${kdo.length ? ' (v plánu: ' + kdo.join(', ') + ')' : ''}</option>`);
         });
         if (rjVlastni) {
             opts.push(`<option value="${RJ_VLASTNI_ZEM}"${s.zem === RJ_VLASTNI_ZEM ? ' selected' : ''}>✎ vlastní PÚ</option>`);
@@ -4676,12 +5049,18 @@ if (!window.DarkElfUtils) {
 
     function rjPostav() {
         if (!rjKoren) return;
+        rjZahodDobehly();
         const P = rjPlan;
         if (rjPosunNaDnes(P) | rjSrovnejDen0(P)) rjUloz();
         rjHotoveTed = rjHotove(P);
 
         if (!rjVlastni && rjData && rjData.moje.length) {
-            P.zdroje.forEach((z, i) => { if (!z.zem) z.zem = rjNovyZdroj(P, P.zdroje.slice(0, i)).zem || rjData.moje[0].id; });
+            const moje = rjData.moje.map(m => String(m.id));
+            const plati = (z) => !!z.zem && moje.indexOf(String(z.zem)) > -1;
+            P.zdroje.forEach((z, i) => {
+                if (plati(z)) return;
+                z.zem = rjNovyZdroj(P, P.zdroje.filter((y, j) => j !== i && plati(y))).zem || rjData.moje[0].id;
+            });
         }
         const st = rjSt(P), cile = rjCileStruktury(P, st);
 
@@ -5017,6 +5396,7 @@ ${(() => {
             el.classList.toggle('rj-ok', !!(z && z.pu && z.ok));
             el.classList.toggle('rj-zle', !!(z && z.pu && !z.ok));
         });
+        rjKresliSipky(v, vst);
     }
 
     function rjNastavCestu(cesta, hodnota) {
@@ -5081,6 +5461,7 @@ ${(() => {
                 rjNastavRezim(/^sbalene/.test(r) ? (r.split(':')[1] || 'plne') : 'sbalene:' + r);
                 rjPostav(); return;
             }
+            if (t.dataset.kreslit !== undefined) { rjPrepniKresleni(); return; }
             if (t.dataset.male !== undefined) {
                 rjNastavRezim(rjZaklad() === 'male' ? 'plne' : 'male');
                 rjPostav(); return;
@@ -5438,6 +5819,8 @@ ${(() => {
             } catch (e) { }
         });
         rjOkno = null; rjKoren = null;
+        rjSmazSipky();
+        if (rucne) rjNastavKresleni(false);
         if (rjOdeslaneOdlozeno) { clearTimeout(rjOdeslaneOdlozeno); rjOdeslaneOdlozeno = null; }
         if (rucne) { try { sessionStorage.removeItem(RJ_ZNOVU); } catch (e) { } }
     }
@@ -5557,6 +5940,429 @@ ${(() => {
             }
         });
         return kroky;
+    }
+
+    let rjSipkyHlidac = null, rjSipkyPocet = 0, rjSipkyPopis = null;
+    const rjMaSipky = () => !!(window.DarkElfUtils.MapArrows && document.getElementById('maps'));
+
+    function rjSipkyPlanu(P, v, vst) {
+        if (!P || !P.sloty || !P.zdroje || rjVlastni) return [];
+        const st = rjSt(P), dnes = rjDnesniDen(P, st);
+        const cisla = /^Navrhni:/.test(P.navrhInfo || '');
+        const sHrdinou = rjHrdinaKroky(P, st);
+        const zeme = new Set();
+        P.zdroje.forEach(z => { if (z.zem && z.zem !== RJ_VLASTNI_ZEM) zeme.add(String(z.zem)); });
+        Object.keys(P.sloty).forEach(x => { const z = P.sloty[x].zem; if (z && z !== RJ_VLASTNI_ZEM) zeme.add(String(z)); });
+        const out = [], skutecne = [];
+        zeme.forEach(L => rjKrokyZeZeme(P, L).forEach(k => {
+            if (k.den < dnes || !k.cil || k.cil === RJ_VLASTNI_ZEM) return;
+            if (k.typ === 1 && !cisla) return;
+            const z = v && v.sloty ? v.sloty[k.x] : null;
+            const a = { rozjezd: true, plan: true, z: +L, do: +k.cil, typ: k.typ, den: k.den - dnes,
+                        stitek: k.x, co: k.co, h: !!k.h, r: !!k.r,
+                        hrdina: k.typ === 4 && sHrdinou.indexOf(k.x) > -1 };
+            if (k.typ === 4 && z && z.pu) a.potreba = z.pu.pu;
+            if (cisla) {
+                if (k.typ === 4 && z) { a.sila = z.sila; a.stav = z.pu && !z.ok ? 'chybi' : 'ok'; }
+                else if (k.typ === 1 && k.t && vst) a.sila = vst.sila(k.t, false, false, false, null);
+
+                a.jde = k.typ === 4 ? (z ? z.u : null) : k.t;
+                const zi = k.den === 0 && k.typ === 4 ? P.zdroje.findIndex(q => String(q.zem) === L) : -1;
+                const Z = zi > -1 && v && v.verb ? v.verb.zdroje[zi] : null;
+                if (Z) { a.verb = Z.verb; a.zbyva = rjZbyvaVerbu(Z, zi); }
+            }
+            out.push(a);
+            const u = (rjOdeslane || []).find(q => q.odkudId === a.z && q.zemeId === a.do && q.typ === a.typ);
+            if (u && skutecne.indexOf(u) === -1) skutecne.push(u);
+        }));
+        skutecne.forEach(u => out.push({ rozjezd: true, z: u.odkudId, do: u.zemeId, typ: u.typ, sila: u.sila,
+            muj: true, odznak: true, hrac: u.utocnikId === null || u.utocnikId === undefined ? '' : u.utocnikId }));
+        return out;
+    }
+
+    function rjKresliSipky(v, vst) {
+        if (rjKarta || !rjMaSipky()) return;
+        const sipky = rjSipkyPlanu(rjPlan, v, vst);
+        rjSipkyPocet = sipky.length;
+        window.DarkElfUtils.MapArrows.set('rozjezd', sipky);
+        rjHlidejSipky();
+        rjKresliTecky();
+    }
+
+    function rjSmazSipky() {
+        rjSmazTecky();
+        if (!window.DarkElfUtils.MapArrows || !rjSipkyPocet) return;
+        rjSipkyPocet = 0;
+        window.DarkElfUtils.MapArrows.set('rozjezd', []);
+        rjSkryjPopisSipky();
+    }
+
+    function rjHlidejSipky() {
+        if (rjSipkyHlidac) return;
+        const m = document.getElementById('maps');
+        if (!m) return;
+        let ceka = false;
+        rjSipkyHlidac = new MutationObserver((zmeny) => {
+            const vrstva = window.DarkElfUtils.MapArrows.vrstva();
+
+            const cizi = zmeny.some(z => Array.from(z.addedNodes).concat(Array.from(z.removedNodes))
+                .some(n => n !== vrstva && !(n.id && /^rj-/.test(n.id))));
+            if (!cizi || ceka || !(rjSipkyPocet || rjKreslim())) return;
+            ceka = true;
+            setTimeout(() => {
+                ceka = false;
+                if (rjSipkyPocet) window.DarkElfUtils.MapArrows.prekresli();
+                rjKresliTecky();
+            }, 0);
+        });
+        rjSipkyHlidac.observe(m, { childList: true });
+        document.addEventListener('mousedown', rjTahZacni, true);
+        document.addEventListener('contextmenu', rjKresliPravy, true);
+        document.addEventListener('mousemove', rjMysNadSipkou, { capture: true, passive: true });
+        document.documentElement.addEventListener('mouseleave', rjSkryjPopisSipky);
+    }
+
+    function rjTextSipky(s) {
+        const p = s.planem || s;
+        const casti = [['dnes', 'zítra', 'pozítří'][p.den] || ''];
+        if (p.typ === 1) {
+            const preposilka = p.co === 'přeposílka';
+            if (!preposilka) casti.push('přesun');
+            if (p.jde) casti.push((preposilka ? 'přeposílá ' : 'půjde ') + rjTri(p.jde));
+        } else {
+            if (p.verb) casti.push('verb ' + rjTri(p.verb));
+            casti.push((p.jde ? 'půjde ' + rjTri(p.jde) : '') + (p.hrdina ? (p.jde ? ' ' : '') + '+ hrdina' : ''));
+            const zb = p.zbyva;
+            if (zb && zb.zbyva != null) casti.push(zb.zbyva < 0 ? 'přes limit o ' + (-zb.zbyva)
+                : 'zbývá ' + zb.zbyva + (zb.utok ? ' (≈ útok ' + zb.utok + ')' : ''));
+        }
+        if (s.planem) casti.push('odesláno ' + s.sila);
+        return casti.filter(Boolean).join(' · ');
+    }
+
+    function rjMysNadSipkou(e) {
+        const m = document.getElementById('maps');
+        if (!m || !rjSipkyPocet) { rjSkryjPopisSipky(); return; }
+        const r = m.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { rjSkryjPopisSipky(); return; }
+        const x = e.clientX - r.left - m.clientLeft + m.scrollLeft, y = e.clientY - r.top - m.clientTop + m.scrollTop;
+        const s = window.DarkElfUtils.MapArrows.naBode(x, y, 8, q => !!(q.rozjezd && q.plan) || !!(q.planem && q.planem.rozjezd));
+        if (!s) { rjSkryjPopisSipky(); return; }
+        if (!rjSipkyPopis) {
+            rjSipkyPopis = document.createElement('section');
+            rjSipkyPopis.id = 'rj-popis-sipky';
+            rjSipkyPopis.style.cssText = 'position:fixed;z-index:99998;pointer-events:none;background:#170a05;color:#fff;'
+                + 'border:1px solid #9a8a70;border-radius:5px;padding:3px 7px;font:bold 12px Arial,sans-serif;white-space:nowrap';
+            document.body.appendChild(rjSipkyPopis);
+        }
+        rjSipkyPopis.textContent = rjTextSipky(s);
+        rjSipkyPopis.style.display = 'block';
+        const w = rjSipkyPopis.offsetWidth, h = rjSipkyPopis.offsetHeight;
+        rjSipkyPopis.style.left = (e.clientX + 14 + w > window.innerWidth ? Math.max(0, e.clientX - 14 - w) : e.clientX + 14) + 'px';
+        rjSipkyPopis.style.top = (e.clientY + 14 + h > window.innerHeight ? Math.max(0, e.clientY - 14 - h) : e.clientY + 14) + 'px';
+    }
+
+    function rjSkryjPopisSipky() {
+        if (rjSipkyPopis) rjSipkyPopis.style.display = 'none';
+    }
+
+    const RJ_KRESLI = 'de_rozjezd_kresli';
+    const RJ_SVG = 'http://www.w3.org/2000/svg';
+    let rjKresliVrstva = null, rjTah = null;
+    const rjKreslim = () => { try { return sessionStorage.getItem(RJ_KRESLI) === '1'; } catch (e) { return false; } };
+    const rjNastavKresleni = (on) => {
+        try { if (on) sessionStorage.setItem(RJ_KRESLI, '1'); else sessionStorage.removeItem(RJ_KRESLI); } catch (e) { }
+    };
+
+    rjDoplnky.kreslitTl = () => (rjVlastni || rjSbaleno() || rjKarta || !rjMaSipky()) ? ''
+        : `<span class="rj-btn${rjKreslim() ? ' rj-btn-on' : ''}" data-kreslit title="${rjKreslim()
+            ? 'Vypnout kreslení na mapě'
+            : 'Kreslit plán na mapě: táhni z tečky na sousední neutrálku; pravý klik na šipku útoku ho smaže'}">⤳</span>`;
+
+    function rjPrepniKresleni() {
+        const on = !rjKreslim();
+        rjNastavKresleni(on);
+        if (on && rjZaklad() !== 'male') rjNastavRezim('male');
+        rjTahZrus();
+        rjPostav();
+    }
+
+    function rjSvgPrvek(tag, a) {
+        const el = document.createElementNS(RJ_SVG, tag);
+        for (const k in a) if (a[k] !== null && a[k] !== undefined) el.setAttribute(k, a[k]);
+        return el;
+    }
+
+    function rjBodMapy(e) {
+        const m = document.getElementById('maps');
+        if (!m) return null;
+        const r = m.getBoundingClientRect();
+        return { x: e.clientX - r.left - m.clientLeft + m.scrollLeft, y: e.clientY - r.top - m.clientTop + m.scrollTop,
+                 uvnitr: e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom };
+    }
+
+    function rjTecky() {
+        const P = rjPlan;
+        if (!P || !P.sloty || rjVlastni) return [];
+        const st = rjSt(P), S = P.sloty, dnes = rjDnesniDen(P, st), out = [];
+        (rjData ? rjData.moje : []).forEach(z => {
+            if (rjSousedniNeutralky(z.id).length) out.push({ zem: String(z.id), slot: null, den: 0 });
+        });
+        const platne = rjCileStruktury(P, st);
+        for (let d = Math.max(0, dnes); d < 2; d++) {
+            st.den[d].forEach(x => {
+                const s = S[x];
+                if (!s || !s.zem || s.zem === RJ_VLASTNI_ZEM) return;
+                if (d > 0 && (platne[d] || []).indexOf(x) < 0) return;
+                const y = ((P.vetve[st.vetev[x]] || {}).kroky || [])[d + 1];
+                if (!y) return;
+                if (d + 1 < st.dny && rjUtociDal(s) && S[y] && S[y].zem) return;
+                out.push({ zem: String(s.zem), slot: x, den: d + 1 - dnes });
+            });
+        }
+        return out;
+    }
+
+    function rjKresliTecky() {
+        const m = document.getElementById('maps');
+        if (!m || !rjKoren || !rjKreslim() || rjVlastni || rjKarta || rjSbaleno() || !rjMaSipky()) { rjSmazTecky(); return; }
+        if (!rjKresliVrstva) {
+            rjKresliVrstva = rjSvgPrvek('svg', {});
+            rjKresliVrstva.id = 'rj-kresleni';
+
+            rjKresliVrstva.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;'
+                + 'pointer-events:none;z-index:17';
+        }
+        if (rjKresliVrstva.parentNode !== m) m.appendChild(rjKresliVrstva);
+        const A = window.DarkElfUtils.MapArrows;
+        const tecky = [];
+        rjTecky().forEach(t => {
+            const c = A.stredZeme(t.zem);
+            if (!c) return;
+            const k = rjSvgPrvek('circle', { class: 'rj-tecka', cx: c.x, cy: c.y, r: 7,
+                fill: A.BARVY_DNU[Math.min(2, Math.max(0, t.den))], stroke: '#fff', 'stroke-width': 2,
+                'data-rj-tecka': t.zem, 'data-rj-slot': t.slot || '' });
+            k.style.pointerEvents = 'all';
+            k.style.cursor = 'crosshair';
+            k.style.filter = 'drop-shadow(0 0 2px #000)';
+            const titul = rjSvgPrvek('title', {});
+            titul.textContent = (t.slot ? t.slot + ' ' : '') + rjJmeno(t.zem) + ' — táhni na sousední neutrálku';
+            k.appendChild(titul);
+            tecky.push(k);
+        });
+        rjKresliVrstva.replaceChildren(...tecky);
+        if (rjTah && rjTah.g) rjKresliVrstva.appendChild(rjTah.g);
+    }
+
+    function rjSmazTecky() {
+        rjTahZrus();
+        if (rjKresliVrstva && rjKresliVrstva.parentNode) rjKresliVrstva.parentNode.removeChild(rjKresliVrstva);
+    }
+
+    function rjObrysyMapy() {
+        const J = window.DarkElfUtils, m = document.getElementById('maps');
+        const bunka = m && m.querySelector('#position_x1_y1');
+        if (!J.Obrysy || !bunka) return null;
+        let klic = '';
+        try {
+            const sh = /mapa([A-Z])\d+_/.exec(getComputedStyle(bunka).backgroundImage || '');
+            const odkaz = !sh && document.querySelector('link[href*="de-mapa"]');
+            const so = odkaz && /de-mapa([A-Z])\d+/.exec(odkaz.getAttribute('href'));
+            klic = sh ? sh[1] : so ? so[1] : '';
+        } catch (e) { }
+        const body = J.Obrysy.get(klic);
+        if (!body) return null;
+        const mr = m.getBoundingClientRect(), b = bunka.getBoundingClientRect();
+        return { body: body, dx: b.left - mr.left - m.clientLeft + m.scrollLeft, dy: b.top - mr.top - m.clientTop + m.scrollTop };
+    }
+
+    function rjVPolygonu(body, x, y) {
+        let uvnitr = false;
+        for (let i = 0, j = body.length - 1; i < body.length; j = i++) {
+            const a = body[i], b = body[j];
+            if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) uvnitr = !uvnitr;
+        }
+        return uvnitr;
+    }
+
+    function rjTahZacni(e) {
+        const t = e.target && e.target.closest ? e.target.closest('[data-rj-tecka]') : null;
+        if (!t || e.button !== 0 || !rjKreslim() || !rjKoren) return;
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+        rjTahZrus();
+        const A = window.DarkElfUtils.MapArrows;
+        const odkud = t.getAttribute('data-rj-tecka'), slot = t.getAttribute('data-rj-slot') || null;
+        const z = A.stredZeme(odkud);
+        if (!z) return;
+        const ob = rjObrysyMapy();
+        const g = rjSvgPrvek('g', { class: 'rj-tah' });
+        const zvyrazneni = rjSvgPrvek('g', {}), odznaky = rjSvgPrvek('g', {});
+        if (ob) zvyrazneni.setAttribute('transform', `translate(${ob.dx} ${ob.dy})`);
+        const vPlanu = rjCileVPlanu(rjPlan);
+        const cile = rjSousedniNeutralky(odkud).map(n => {
+            const c = A.stredZeme(n.id);
+            if (!c) return null;
+
+            const kdo = vPlanu.get(String(n.id));
+            if (kdo && kdo.length) {
+                const text = kdo.join(','), sirka = text.length * 7.5 + 10;
+                const o = rjSvgPrvek('g', { class: 'rj-vplanu', 'data-rj-cil': n.id });
+                o.appendChild(rjSvgPrvek('rect', { x: c.x - sirka / 2, y: c.y - 30, width: sirka, height: 16, rx: 4,
+                    fill: '#555', stroke: '#bbb', 'stroke-width': 1 }));
+                const tx = rjSvgPrvek('text', { x: c.x, y: c.y - 22, fill: '#ddd', 'font-family': 'Arial', 'font-size': 12,
+                    'font-weight': 'bold', 'text-anchor': 'middle', 'dominant-baseline': 'central' });
+                tx.textContent = text;
+                o.appendChild(tx);
+                odznaky.appendChild(o);
+                return null;
+            }
+            const pts = ob && ob.body[n.id];
+            let tvar, body = null;
+            if (pts) {
+                body = pts.trim().split(/\s+/).map(p => p.split(',').map(Number));
+                tvar = rjSvgPrvek('polygon', { points: pts, 'stroke-linejoin': 'round' });
+            } else {
+                tvar = rjSvgPrvek('circle', { cx: c.x, cy: c.y, r: 22 });
+            }
+            tvar.setAttribute('class', 'rj-dosah');
+            tvar.setAttribute('data-rj-cil', n.id);
+            Object.assign(tvar.style, { fill: 'rgba(255,176,32,0.18)', stroke: '#ffb020', strokeWidth: '2' });
+            (pts ? zvyrazneni : odznaky).appendChild(tvar);
+
+            const text = String(n.pu), sirka = text.length * 7.5 + 10;
+            const o = rjSvgPrvek('g', { class: 'rj-pu', 'data-rj-cil': n.id });
+            o.appendChild(rjSvgPrvek('rect', { x: c.x - sirka / 2, y: c.y - 30, width: sirka, height: 16, rx: 4,
+                fill: '#a8201a', stroke: '#fff', 'stroke-width': 1 }));
+            const tx = rjSvgPrvek('text', { x: c.x, y: c.y - 22, fill: '#fff', 'font-family': 'Arial', 'font-size': 12,
+                'font-weight': 'bold', 'text-anchor': 'middle', 'dominant-baseline': 'central' });
+            tx.textContent = text;
+            o.appendChild(tx);
+            odznaky.appendChild(o);
+            return { id: n.id, c: c, body: body, tvar: tvar };
+        }).filter(Boolean);
+        const cara = rjSvgPrvek('path', { d: `M ${z.x} ${z.y} L ${z.x} ${z.y}`, fill: 'none', stroke: '#ffb020',
+            'stroke-width': 3, 'stroke-dasharray': '9 6', 'stroke-linecap': 'round' });
+        cara.style.filter = 'drop-shadow(0 0 1px #000)';
+        g.appendChild(zvyrazneni); g.appendChild(odznaky); g.appendChild(cara);
+        rjTah = { odkud: odkud, slot: slot, z: z, ob: ob, cile: cile, nad: null, g: g, cara: cara };
+        if (rjKresliVrstva) rjKresliVrstva.appendChild(g);
+        document.addEventListener('mousemove', rjTahPohyb, true);
+        document.addEventListener('mouseup', rjTahKonec, true);
+        document.addEventListener('keydown', rjTahKlavesa, true);
+    }
+
+    function rjTahCilNaBode(b) {
+        if (!rjTah || !b) return null;
+        let nej = null, d = 26;
+        rjTah.cile.forEach(n => {
+            if (n.body) {
+                if (rjVPolygonu(n.body, b.x - rjTah.ob.dx, b.y - rjTah.ob.dy)) { nej = n; d = -1; }
+                return;
+            }
+            const v = Math.hypot(b.x - n.c.x, b.y - n.c.y);
+            if (d >= 0 && v <= d) { d = v; nej = n; }
+        });
+        return nej;
+    }
+
+    function rjTahPohyb(e) {
+        if (!rjTah) return;
+        e.preventDefault();
+        const b = rjBodMapy(e);
+        if (!b) return;
+        const z = rjTah.z, nad = rjTahCilNaBode(b);
+
+        const k = nad ? nad.c : b;
+        rjTah.cara.setAttribute('d', `M ${z.x} ${z.y} L ${k.x} ${k.y}`);
+        if (nad !== rjTah.nad) {
+            if (rjTah.nad) rjTah.nad.tvar.style.fill = 'rgba(255,176,32,0.18)';
+            if (nad) nad.tvar.style.fill = 'rgba(255,176,32,0.45)';
+            rjTah.nad = nad;
+        }
+    }
+
+    function rjTahKonec(e) {
+        if (!rjTah) return;
+        e.preventDefault(); e.stopPropagation();
+        const tah = rjTah, cil = rjTahCilNaBode(rjBodMapy(e));
+        rjTahZrus();
+
+        const spolkni = (ev) => { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); };
+        document.addEventListener('click', spolkni, true);
+        setTimeout(() => document.removeEventListener('click', spolkni, true), 0);
+        if (cil) rjZapisTah(tah, cil.id);
+    }
+
+    function rjTahKlavesa(e) {
+        if (!rjTah || e.key !== 'Escape') return;
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+        rjTahZrus();
+    }
+
+    function rjTahZrus() {
+        document.removeEventListener('mousemove', rjTahPohyb, true);
+        document.removeEventListener('mouseup', rjTahKonec, true);
+        document.removeEventListener('keydown', rjTahKlavesa, true);
+        if (rjTah && rjTah.g && rjTah.g.parentNode) rjTah.g.parentNode.removeChild(rjTah.g);
+        rjTah = null;
+    }
+
+    function rjZapisTah(tah, cil) {
+        const P = rjPlan;
+        if (!P || !P.sloty) return;
+        rjPosunNaDnes(P); rjSrovnejDen0(P);
+        const S = P.sloty;
+        let x = null;
+        if (tah.slot) {
+            const st = rjSt(P), d = st.denKroku[tah.slot], b = P.vetve[st.vetev[tah.slot]];
+            if (d == null || !b || d + 1 > 2) return;
+            x = b.kroky[d + 1];
+            if (!x) return;
+            if ((parseInt(P.dny, 10) || 1) < d + 2 && P.vetve.length > rjMaxVetvi(d + 2)) {
+                P.navrhInfo = 'Kreslení: na ' + (d + 2) + ' dny jde nejvýš ' + rjMaxVetvi(d + 2) + ' útoků dnes — nejdřív některé uber';
+                rjUloz(); rjPostav(); return;
+            }
+            if (!S[x]) S[x] = rjNovySlot();
+            S[tah.slot].dal = 'utok';
+            if (P.rozdel) delete P.rozdel[tah.slot];
+            if ((parseInt(P.dny, 10) || 1) < d + 2) P.dny = d + 2;
+        } else {
+            let zi = P.zdroje.findIndex(z => String(z.zem) === String(tah.odkud));
+            const prazdna = (i) => P.vetve.find(v => v.zdroj === i && !((S[v.kroky[0]] || {}).zem));
+            if ((zi < 0 || !prazdna(zi)) && P.vetve.length >= rjMaxVetvi(P.dny)
+                && !(zi < 0 && P.zdroje.some((z, i) => !z.zem && prazdna(i)))) {
+                P.navrhInfo = 'Kreslení: ' + (parseInt(P.dny, 10) > 1 ? 'na ' + P.dny + ' dny ' : '') + 'víc než ' + rjMaxVetvi(P.dny) + ' útoků dnes plán neumí';
+                rjUloz(); rjPostav(); return;
+            }
+            if (zi < 0 && !P.zdroje.some(z => !z.zem) && P.zdroje.length >= RJ_MAX_ZDROJU) {
+                P.navrhInfo = 'Kreslení: víc než ' + RJ_MAX_ZDROJU + ' zdrojů plán neumí';
+                rjUloz(); rjPostav(); return;
+            }
+            if (zi < 0) {
+                zi = P.zdroje.findIndex(z => !z.zem);
+                if (zi < 0) { P.zdroje.push(rjNovyZdroj(P)); zi = P.zdroje.length - 1; }
+                P.zdroje[zi].zem = String(tah.odkud);
+            }
+            const b = prazdna(zi) || rjPridejVetev(zi);
+            if (!b) return;
+            x = b.kroky[0];
+        }
+        S[x].zem = String(cil);
+        S[x].pu = '';
+        rjNovyCilDnes(x);
+        P.navrhInfo = '';
+        rjUloz(); rjPostav();
+    }
+
+    function rjKresliPravy(e) {
+        if (!rjKreslim() || !rjKoren || !rjPlan) return;
+        const b = rjBodMapy(e);
+        if (!b || !b.uvnitr) return;
+        const s = window.DarkElfUtils.MapArrows.naBode(b.x, b.y, 8, q => !!(q.rozjezd && q.plan && q.typ === 4));
+        if (!s || !rjPlan.sloty[s.stitek]) return;
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+        rjSmazSlot(s.stitek);
+        rjUloz(); rjPostav();
     }
 
     function rjOdeslaneUtoky() {
@@ -5759,6 +6565,22 @@ ${(() => {
         return true;
     }
 
+    function rjPlanDobehl(P) {
+        if (!P || rjVlastni || !P.sloty || !Array.isArray(P.vetve)) return false;
+        const dnes = rjHerniDen(), d0 = cislo(P.den0);
+        if (!(dnes > 0) || !(d0 > 0)) return false;
+        if (dnes < d0) return true;
+        if (dnes === d0) return false;
+        return rjDen0Zacal(P) ? dnes > d0 + rjSt(P).dny - 1 : dnes > d0 + 1;
+    }
+
+    function rjZahodDobehly() {
+        if (!rjPlanDobehl(rjPlan)) return false;
+        rjPlan = rjVychozi();
+        rjUloz();
+        return true;
+    }
+
     function rjNovyCilDnes(x) {
         if (rjSt().denKroku[x] === 0 && rjHerniDen() > 0) rjPlan.den0 = rjHerniDen();
     }
@@ -5797,6 +6619,7 @@ ${(() => {
         const zdrojEl = document.querySelector('input[name="id_zeme_zdroj"]');
         if (T.some(t => !t) || !zdrojEl || document.getElementById('rj-vyplnit')) return;
         rjPlan = rjNactiPlan();
+        if (rjZahodDobehly()) return;
         if (rjPosunNaDnes(rjPlan) | rjSrovnejDen0(rjPlan)) rjUloz();
         const kroky = rjKrokyZeZeme(rjPlan, zdrojEl.value);
         if (!kroky.length) return;
