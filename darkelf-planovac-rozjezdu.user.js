@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Dark Elf - Plánovač rozjezdů
 // @namespace    https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu
-// @version      1.98
-// @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.51.
+// @version      1.98.1
+// @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.52.
 // @author       Gorin & Claude
 // @match        https://www.darkelf.cz/*
 // @match        https://www.darkelf.sk/*
@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 // ─────────────────────────────────────────────────────────────
-// Dark Elf - Plánovač rozjezdů v1.98 (s Core Utils v2.51)
+// Dark Elf - Plánovač rozjezdů v1.98.1 (s Core Utils v2.52)
 //
 // Sestavený soubor — needituj ho, po aktualizaci by se změny ztratily.
 // Chyba nebo nápad: https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu/issues
@@ -25,7 +25,7 @@ if (!window.DarkElfUtils) {
     'use strict';
 
     window.DarkElfUtils = {
-        VERSION: '2.51',
+        VERSION: '2.52',
 
         getLeague: function() {
             const isValid = (val) => val && val !== '0' && val.toLowerCase() !== 'default' && val !== '';
@@ -803,8 +803,10 @@ if (!window.DarkElfUtils) {
 
             const byName = {};
 
+            const jinde = new Set();
+
             cached.zeme.forEach(z => {
-                if (parseInt(z.id_aliance, 10) !== myAli) return;
+                if (parseInt(z.id_aliance, 10) !== myAli) { if (z.hrac) jinde.add(z.hrac); return; }
                 const name = z.hrac;
                 const idRasa = parseInt(z.id_rasa, 10);
                 if (!name || !Number.isInteger(idRasa)) return;
@@ -821,6 +823,7 @@ if (!window.DarkElfUtils) {
                 const registry = this._getRegistry();
                 roster.forEach(name => {
                     if (byName[name]) return;
+                    if (jinde.has(name)) return;
                     const idRasa = registry[name];
                     if (!Number.isInteger(idRasa)) return;
                     byName[name] = {
@@ -1992,10 +1995,37 @@ if (!window.DarkElfUtils) {
         return ids;
     }
 
-    let _mapDocPromise = null;
+    let _mapDocPromise = null, _mapDocDen = null;
     function _fetchMapDoc() {
-        if (!_mapDocPromise) _mapDocPromise = window.DarkElfUtils.fetchPage('/map_new.asp');
+        const den = _herniDen();
+        if (!_mapDocPromise || (den != null && den !== _mapDocDen)) {
+            _mapDocDen = den;
+            _mapDocPromise = window.DarkElfUtils.fetchPage('/map_new.asp');
+        }
         return _mapDocPromise;
+    }
+
+    function _herniDen() {
+        const h = window.DarkElfUtils.MapAPI.getHeader();
+        const den = h ? parseInt(h.den, 10) : NaN;
+        return isNaN(den) ? null : den;
+    }
+
+    function _denMapy(doc) {
+        const el = doc.getElementById('info_text');
+        const m = el && (el.textContent || '').match(/den\s+(\d+)/i);
+        return m ? parseInt(m[1], 10) : null;
+    }
+
+    function _ctiPolohu(countryId) {
+        const z = window.DarkElfUtils.Cache.get('heroIds', countryId);
+        if (z === null || Array.isArray(z)) return z;
+        const den = _herniDen();
+        if (z.den != null && den != null && z.den !== den) return null;
+        return Array.isArray(z.ids) ? z.ids : null;
+    }
+    function _ulozPolohu(countryId, ids) {
+        window.DarkElfUtils.Cache.set('heroIds', countryId, { den: _herniDen(), ids: ids });
     }
 
     if (window.location.pathname.toLowerCase().includes('map_new.asp') ||
@@ -2007,7 +2037,7 @@ if (!window.DarkElfUtils) {
             const heroIds = _parseHeroIds(document, msg.id);
             try {
                 window.parent.postMessage(
-                    { type: 'DE_HERO_RESPONSE', id: msg.id, heroIds },
+                    { type: 'DE_HERO_RESPONSE', id: msg.id, heroIds, den: _denMapy(document) },
                     '*'
                 );
             } catch(e) {}
@@ -2119,7 +2149,7 @@ if (!window.DarkElfUtils) {
 
         getIds: function(countryId, forceRefresh) {
             if (!forceRefresh) {
-                const cached = window.DarkElfUtils.Cache.get('heroIds', countryId);
+                const cached = _ctiPolohu(countryId);
                 if (cached !== null) return Promise.resolve(cached);
             }
 
@@ -2133,7 +2163,7 @@ if (!window.DarkElfUtils) {
                         return;
                     }
                     const ids = _parseHeroIds(doc, countryId);
-                    window.DarkElfUtils.Cache.set('heroIds', countryId, ids);
+                    _ulozPolohu(countryId, ids);
                     console.warn('DarkElfUtils.HeroAPI.getIds: ' + duvod +
                                  ' – hrdiny (' + ids.length + ') jsem vzal ze staženého' +
                                  ' map_new.asp (země ' + countryId + ').');
@@ -2158,8 +2188,14 @@ if (!window.DarkElfUtils) {
                     if (String(msg.id) !== String(countryId)) return;
                     clearTimeout(timeout);
                     window.parent.removeEventListener('message', handler);
+
+                    const den = _herniDen();
+                    if (msg.den != null && den != null && msg.den < den) {
+                        _fallback('mapový rám je ještě ze dne ' + msg.den, resolve);
+                        return;
+                    }
                     const ids = msg.heroIds || [];
-                    window.DarkElfUtils.Cache.set('heroIds', countryId, ids);
+                    _ulozPolohu(countryId, ids);
                     resolve(ids);
                 }
 
