@@ -17,6 +17,8 @@ a ztrátami.
 - **Navrhni**: nejmenší verb, nejmenší ztráty (trojky > dvojky > jedničky),
 - **Budget** na DEky (co nejméně rytířů), na zlato nebo na manu: Navrhni najde nejlevnější plán,
   se kterým všechno projde, a když rozpočet nestačí, napíše, kolik chybí,
+- **obrana ≥** u útoku: Navrhni pošle tolik, aby v dobyté zemi zbyla zadaná obrana, a přebytek
+  nechá doma,
 - plány jen na dnešek počítá přesně, počítání běží na pozadí a jde kdykoli **zastavit**,
 - u každé zdrojové země zvlášť, co v ní smí vzniknout (dvojky chtějí Cech války, trojky Cech magie),
 - hlídá, kam se vojsko vůbec dostane: sousedi a přes volný průchod; kde průchod chybí, napíše,

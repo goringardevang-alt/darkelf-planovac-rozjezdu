@@ -112,6 +112,8 @@ skutečné číslo znáš, napiš ho do políčka **ručně**.
 6. **dál** — **útočí** (zítra odtud vyrazí celé vojsko), **zůstane** (vojsko v dobyté
    zemi zůstane a dál se nikam nejde) nebo **přeposílá**
 7. **karta přeposílky** — kam se zítra rozdělí vojsko z dobyté země
+8. **obrana ≥** — kolik obrany má v dobyté zemi zůstat přes noc. Navrhni to bere jako
+   podmínku, víc v kapitole 6. ✓ splněno, ✗ kolik chybí. Prázdné = nehlídá se
 
 - **síla**: ✓ stačí / ✗ chybí, **padne**: ztráty.
 - **obrana**: obrana vojska, které v dobyté zemi zůstane přes noc (přeživší + přesuny,
@@ -175,6 +177,18 @@ jen tehdy, když ji plán do té doby dobude.
   nebo +2 dvojky (H)". Když by se verb do limitů vešel a chybí jen rozpočet, napíše kolik:
   „chybí 99 zl (A) · nejlevnější verb na všechno 67·20·0 za 3140 zl". U plánu jen na dnešek
   pak neprojde co nejméně útoků a těm chybí co nejmíň.
+
+**Obrana ≥ u útoku.** Když si u útoku napíšeš, kolik obrany má v dobyté zemi zůstat, Navrhni
+pošle tolik, aby zem padla **a** tahle obrana v ní zbyla. Hodí se, když o neutrálku stojí i soused:
+druhý útok pak naráží na tvoje vojsko v ní.
+
+- Přebytek **dnešního** útoku nechá doma („doma zůstane 43·0·0"), napřed jedničky. U zítřejších
+  útoků se číslo hlídá, ale nic se kvůli němu nezmenšuje. S **max** a **Max verb** jde všechno.
+- Nestačí-li na obranu dvojky, naverbuje víc jedniček. Zlato a manu přitom hlídá jako jindy.
+- Dobytí má přednost: když tolik obrany mít nejde, útok projde i tak a Navrhni napíše, kde
+  obrana chybí („(A obrana)") a kolik jednotek by to spravilo.
+- Počítá se i přesun bokem. Čekáš-li o tu zem souboj, zapni **Střet!**, pak je v obraně
+  jen vojsko, které přežije útok.
 
 Cíle a „přeposílá" Navrhni nemění, hrdinu jen dosadí, když není nikde. Na stejné zadání
 dá vždy stejný plán.
