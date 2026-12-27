@@ -152,7 +152,11 @@ jen tehdy, když ji plán do té doby dobude.
   trojka s vyšším útokem, jedničky dorovnají.
 - Navrhni naverbuje **jen tolik, kolik je potřeba**, aby všechno prošlo. Pak hledá
   rozdělení s co nejmenšími ztrátami (trojka je dražší než všechny dvojky, dvojka než
-  všechny jedničky).
+  všechny jedničky). U plánu jen na dnešek je verb spočítaný přesně, menší (s Budgetem
+  levnější) už nejde. Na dva a tři dny ho plánovač hledá zkoušením.
+- **Zastavit**: počítání běží na pozadí a hra při něm nestojí. U „Navrhni počítá…" je
+  tlačítko **Zastavit** (nebo klávesa Esc), plán pak zůstane takový, jaký byl. Dokud se
+  počítá, je okno zamčené, jde jen zavřít a změnit velikost.
 - **Budget** říká, na čem má Navrhni ušetřit nejvíc. Jsou to tři tlačítka s ikonkami:
   - **DEky**: co nejméně rytířů — napřed u dnešních útoků, pak celkem. Potřebu dalších dnů
     plánovač odhaduje z nejhoršího růstu neutrálky, takže tamní rytíř nejspíš potřeba nebude.
@@ -169,7 +173,8 @@ jen tehdy, když ji plán do té doby dobude.
   vypni H.
 - Když plán nevyjde, Navrhni napíše, kolik jednotek chybí: „nevyšlo — chybí +4 jedničky
   nebo +2 dvojky (H)". Když by se verb do limitů vešel a chybí jen rozpočet, napíše kolik:
-  „chybí 99 zl (A) · nejlevnější verb na všechno 67·20·0 za 3140 zl".
+  „chybí 99 zl (A) · nejlevnější verb na všechno 67·20·0 za 3140 zl". U plánu jen na dnešek
+  pak neprojde co nejméně útoků a těm chybí co nejmíň.
 
 Cíle a „přeposílá" Navrhni nemění, hrdinu jen dosadí, když není nikde. Na stejné zadání
 dá vždy stejný plán.
