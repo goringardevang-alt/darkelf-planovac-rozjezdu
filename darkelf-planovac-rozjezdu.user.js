@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dark Elf - Plánovač rozjezdů
 // @namespace    https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu
-// @version      1.98.1
+// @version      1.99
 // @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.52.
 // @author       Gorin & Claude
 // @match        https://www.darkelf.cz/*
@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 // ─────────────────────────────────────────────────────────────
-// Dark Elf - Plánovač rozjezdů v1.98.1 (s Core Utils v2.52)
+// Dark Elf - Plánovač rozjezdů v1.99 (s Core Utils v2.52)
 //
 // Sestavený soubor — needituj ho, po aktualizaci by se změny ztratily.
 // Chyba nebo nápad: https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu/issues
@@ -3003,7 +3003,12 @@ if (!window.DarkElfUtils) {
         };
         const domyStrop = (v) => zl === Infinity ? Infinity
             : zl - (v[0] * ceny[0][0] + v[1] * ceny[1][0] + v[2] * ceny[2][0]);
-        return { v: nej, limit: limit, limity: limity, smi: smi, naDoraz: naDoraz, podlaha: podlaha,
+        return { v: nej, limit: limit, limitT: limitT, limity: limity, smi: smi, naDoraz: naDoraz, podlaha: podlaha,
+
+                 vejde: vejde,
+                 cena: (v) => ({ zl: v[0] * ceny[0][0] + v[1] * ceny[1][0] + v[2] * ceny[2][0] + D.cena(D.rozloz(v[0] + v[1] + v[2])),
+                                 mana: v[0] * ceny[0][1] + v[1] * ceny[1][1] + v[2] * ceny[2][1] }),
+                 domyCena: (rec) => D.cena(rec.map(a => a[0] + a[1] + a[2])),
                  rozdeleni: rozloz(nej), rozloz: rozloz, domyStrop: domyStrop,
                  domyZl: (rec) => zl === Infinity ? 0 : D.cena(rec.map(a => a[0] + a[1] + a[2])) };
     }
@@ -3431,18 +3436,179 @@ if (!window.DarkElfUtils) {
         return rjSpocti(P, d);
     }
 
-    function rjNejmensiVerb(P, d, kv, pevneR) {
-        const ut = rjUtoky();
-        const kvV = (v) => Object.assign({}, kv, { v: v.slice(), rozdeleni: kv.rozloz ? kv.rozloz(v) : rjRozdelVerb(v, kv.limity, kv.smi, kv.naDoraz) });
-        const podlaha = kv.podlaha || [0, 0, 0];
+    const rjKvS = (kv, v) => Object.assign({}, kv, { v: v.slice(),
+        rozdeleni: kv.rozloz ? kv.rozloz(v) : rjRozdelVerb(v, kv.limity, kv.smi, kv.naDoraz) });
 
-        let vyslo = null;
-        const kopie = () => JSON.parse(JSON.stringify({ sloty: P.sloty, rozdel: P.rozdel }));
-        const projde = (v) => {
-            const ok = !rjHledej(P, d, kvV(v), pevneR || null, true).chyby.some(c => /nestačí/.test(c.text));
-            if (ok) vyslo = kopie();
-            return ok;
+    function rjUrciteMalo(P, d, kv, pevneR) {
+        const ut = rjUtoky(), st = rjSt(P), H = d.hotove || {}, nZ = P.zdroje.length;
+        const doma = P.zdroje.map((z, i) => ((d.zdroje[i] || {}).doma || [0, 0, 0]).map(cislo));
+        const nsd = (a, b) => b ? nsd(b, a % b) : a;
+        const smi = kv.smi || rjSmiVerbZdroju(P.zdroje);
+        const potreba = P.zdroje.map(() => 0);
+        st.den[0].forEach(x => {
+            const s = P.sloty[x], i = st.zdroj(x);
+            if (!s || !s.zem || (H[x] && H[x].u)) return;
+            const p = d.puNa(x, 0);
+            if (!p || !(p.pu > 0)) return;
+
+            let nejmin = 0;
+            [0, 1, 2].forEach(t => {
+                if (!(ut[t] > 0)) return;
+                const n = rjKolikJesteTreba(t, [0, 0, 0], p.pu, (u) =>
+                    d.sila(u, !!s.h, pevneR ? !!pevneR[x] : true, !!s.w, (d.zdroje[i] || {}).st));
+                if (n) nejmin = Math.max(nejmin, (n - 1) * ut[t] + 1);
+            });
+
+            const g = [0, 1, 2].filter(t => ut[t] > 0 && (doma[i][t] > 0 || smi[i][t])).reduce((a, t) => nsd(a, ut[t]), 0) || 1;
+            potreba[i] += Math.ceil(nejmin / g) * g;
+        });
+        const chybi = potreba.map((n, i) => Math.max(0, n - doma[i][0] * ut[0] - doma[i][1] * ut[1] - doma[i][2] * ut[2]));
+        const celkem = chybi.reduce((a, b) => a + b, 0);
+        return (v) => {
+            if (v[0] * ut[0] + v[1] * ut[1] + v[2] * ut[2] < celkem) return true;
+
+            const mam = [0, 1, 2].filter(t => v[t] > 0).sort((a, b) => ut[a] - ut[b]);
+            if (!mam.length) return celkem > 0;
+            const slaby = ut[mam[0]], silny = ut[mam[mam.length - 1]];
+            let silnych = 0;
+            for (let i = 0; i < nZ; i++) {
+                const zbyva = chybi[i] - slaby * ((kv.limity || [])[i] || 0);
+                if (zbyva <= 0) continue;
+                if (silny === slaby) return true;
+                silnych += Math.ceil(zbyva / (silny - slaby));
+            }
+            return silnych > mam.filter(t => ut[t] > slaby).reduce((a, t) => a + v[t], 0);
         };
+    }
+
+    function rjZkousecka(P, d, kv, pevneR) {
+        const hotove = {}, dobre = [], spatne = [];
+        let posledni = null;
+        const aspon = (a, b) => a.every((n, t) => n >= b[t]);
+        const vysledek = (v) => {
+            const k = v.join('.');
+            if (hotove[k]) return hotove[k].r;
+            const r = [0, 0];
+            rjHledej(P, d, rjKvS(kv, v), pevneR || null, true).chyby.forEach(c => {
+                if (!/nestačí/.test(c.text)) return;
+                const m = /nestačí o (\d+)/.exec(c.text);
+                r[0]++; r[1] += m ? +m[1] : 0;
+            });
+            hotove[k] = { r: r, plan: null };
+            if (r[0]) spatne.push(v.slice());
+            else { dobre.push(v.slice()); posledni = hotove[k].plan = JSON.stringify({ sloty: P.sloty, rozdel: P.rozdel }); }
+            return r;
+        };
+        const malo = rjUrciteMalo(P, d, kv, pevneR);
+        const presne = (v) => (hotove[v.join('.')] || !malo(v)) && !vysledek(v)[0];
+        const projde = (v) => dobre.some(g => aspon(v, g)) || (!spatne.some(b => aspon(b, v)) && presne(v));
+        const nastavPlan = (v) => {
+            const plan = presne(v) ? hotove[v.join('.')].plan : posledni;
+            if (plan) { const o = JSON.parse(plan); P.sloty = o.sloty; P.rozdel = o.rozdel; }
+        };
+        return { projde: projde, presne: presne, vysledek: vysledek, nastavPlan: nastavPlan };
+    }
+
+    const rjPlatiRasa = (co) => (RJ_CENY[rjRasa()] || RJ_CENY.men).some(c => c[co === 'zl' ? 0 : 1] > 0);
+    const rjUspora = (P) => P.maxVerb ? null : P.budgetZl && rjPlatiRasa('zl') ? 'zl'
+        : P.budgetMana && rjPlatiRasa('mana') ? 'mana' : null;
+
+    function rjKrajniVerby(P, d, vz, pevneR, co) {
+        const kb = rjKolikVerbovat(Object.assign({}, d, { rozpocet: null }), vz), ut = rjUtoky();
+        if (!kb.limit || !kb.v.some(n => n > 0)) return { kb: kb, verby: [] };
+        const Z = rjZkousecka(P, d, kb, pevneR);
+        if (!Z.projde(kb.v)) return { kb: kb, verby: [] };
+        const strop = (v, t) => Math.max(v[t], Math.min(kb.limitT[t], kb.limit - v[0] - v[1] - v[2] + v[t]));
+        const verby = co.map(c => {
+            const q = c === 'zl' ? 0 : 1, zaUtok = (t) => ut[t] > 0 ? d.ceny[t][q] / ut[t] : Infinity;
+            const poradi = [0, 1, 2].filter(t => vz[t]).sort((a, b) => (zaUtok(b) - zaUtok(a)) || (ut[a] - ut[b]));
+            let v = kb.v.slice();
+            poradi.forEach((t, i) => {
+                const s = (n) => {
+                    const o = v.slice(); o[t] = n;
+                    poradi.slice(i + 1).reverse().forEach(x => { o[x] = strop(o, x); });
+                    return o;
+                };
+                let lo = Math.min(kb.podlaha[t], v[t]), hi = v[t];
+                while (lo < hi) { const m = (lo + hi) >> 1; if (Z.projde(s(m))) hi = m; else lo = m + 1; }
+                v = s(lo);
+            });
+            return v;
+        });
+        verby.push(rjNejmensiVerb(P, d, kb, pevneR, Z).v);
+        return { kb: kb, verby: verby.filter((v, i, a) => a.findIndex(w => w.join() === v.join()) === i) };
+    }
+
+    function rjVerbDoRozpoctu(P, d, vz, kv, pevneR, jenZkus) {
+        const roz = d.rozpocet || {}, co = ['zl', 'mana'].filter(c => roz[c] > 0);
+        if (!co.length || !kv.limit) return kv;
+        const Z0 = rjZkousecka(P, d, kv, pevneR);
+        if (Z0.presne(kv.v)) return kv;
+        let nej = kv, nejR = Z0.vysledek(kv.v), chybi = null;
+        const varianty = [d].concat((d.naDoraz || []).some(Boolean) ? [Object.assign({}, d, { naDoraz: [] })] : []);
+        for (let i = 0; i < varianty.length; i++) {
+            const dx = varianty[i], kx = i ? rjKolikVerbovat(dx, vz) : kv, Z = i ? rjZkousecka(P, d, kx, pevneR) : Z0;
+            const { kb, verby } = rjKrajniVerby(P, dx, vz, pevneR, co);
+
+            const t0 = [0, 1, 2].filter(t => vz[t])[0];
+            const dosyp = (v) => {
+                const o = v.slice(), zk = (n) => { const w = v.slice(); w[t0] = n; return w; };
+                let lo = v[t0], hi = kx.limit;
+                while (lo < hi) { const m = (lo + hi + 1) >> 1; if (kx.vejde(zk(m))) lo = m; else hi = m - 1; }
+                o[t0] = lo;
+                return o;
+            };
+            for (const v of verby.filter(kx.vejde)) {
+                const plny = dosyp(v);
+                if (Z.presne(plny)) return rjKvS(kx, plny);
+                if (Z.presne(v)) return rjKvS(kx, v);
+            }
+
+            if (!jenZkus) {
+                const zkusene = {};
+                (verby.length ? verby : [kb.v]).forEach(v => [1, 0.9, 0.8, 0.65, 0.5].forEach(k => {
+                    const o = v.map((n, t) => t === t0 ? 0 : Math.round(n * k));
+                    if (!kx.vejde(o)) return;
+                    const w = dosyp(o), klic = w.join('.');
+                    if (zkusene[klic]) return;
+                    zkusene[klic] = true;
+                    const r = Z.vysledek(w);
+                    if (rjLexMensi(r, nejR)) { nejR = r; nej = rjKvS(kx, w); }
+                }));
+                if (!nejR[0]) return nej;
+            }
+
+            verby.forEach(v => {
+                const c = kb.cena(v), pres = co.map(x => Math.max(0, c[x] - roz[x]));
+                const mira = Math.max.apply(null, pres.map((n, j) => n / roz[co[j]]));
+                if (mira > 0 && (!chybi || mira < chybi.mira)) chybi = { mira: mira, v: v, cena: c, pres: co.map((x, j) => [x, pres[j]]).filter(x => x[1] > 0) };
+            });
+        }
+        return Object.assign({}, nej, { nevyslo: true, chybiZdroje: chybi });
+    }
+
+    function rjNejlevnejsiVerb(P, d, vz, kv, pevneR, co) {
+        if (!kv.limit) return null;
+        const { kb, verby } = rjKrajniVerby(P, d, vz, pevneR, [co]);
+        const jine = co === 'zl' ? 'mana' : 'zl';
+        const cena = (v) => { const c = kb.cena(v); return [c[co], c[jine], v[0] + v[1] + v[2]]; };
+        const Z = rjZkousecka(P, d, kv, pevneR);
+        for (const v of verby.filter(kv.vejde).sort((a, b) => rjLexMensi(cena(a), cena(b)) ? -1 : 1)) {
+            if (co === 'zl') {
+                const uzky = rjKvS(kv, v), domy = kb.domyCena(uzky.rozdeleni);
+                uzky.domyZl = kb.domyCena; uzky.domyStrop = () => domy;
+                const Zu = rjZkousecka(P, d, uzky, pevneR);
+                if (Zu.presne(v)) { Zu.nastavPlan(v); return Object.assign(uzky, { uspora: co, max: null }); }
+            }
+            if (Z.presne(v)) { Z.nastavPlan(v); return Object.assign(rjKvS(kv, v), { uspora: co, max: null }); }
+        }
+        return null;
+    }
+
+    function rjNejmensiVerb(P, d, kv, pevneR, zkousecka) {
+        const ut = rjUtoky();
+        const podlaha = kv.podlaha || [0, 0, 0];
+        const Z = zkousecka || rjZkousecka(P, d, kv, pevneR), projde = Z.projde;
         const v0 = kv.v.slice();
         if (!v0.some(n => n > 0) || !projde(v0)) return kv;
 
@@ -3473,9 +3639,8 @@ if (!window.DarkElfUtils) {
             if (skore(vb) < skore(v)) v = vb;
         }
 
-        projde(v);
-        if (vyslo) { P.sloty = vyslo.sloty; P.rozdel = vyslo.rozdel; }
-        return Object.assign(kvV(v), { max: v.some((n, t) => n < kv.v[t]) ? kv.v : null });
+        Z.nastavPlan(v);
+        return Object.assign(rjKvS(kv, v), { max: v.some((n, t) => n < kv.v[t]) ? kv.v : null });
     }
 
     function rjNejmeneKol(P, vz) {
@@ -3487,9 +3652,11 @@ if (!window.DarkElfUtils) {
             P.kol = String(n);
             const d = rjVstupy();
             const kv = rjKolikVerbovat(d, vz);
-            const chyby = rjHledej(P, d, kv, null, true).chyby;
+
+            const kr = rjVerbDoRozpoctu(P, d, vz, kv, null, true);
+            const ok = kr === kv ? rjZkousecka(P, d, kv).presne(kv.v) : !kr.nevyslo;
             vrat();
-            return !chyby.some(c => /nestačí/.test(c.text));
+            return ok;
         };
         let out = null;
         if (projde(strop)) {
@@ -3533,7 +3700,8 @@ if (!window.DarkElfUtils) {
         const poZemich = v.verb.zdroje.length > 1 && v.verb.celkem
             ? ' (' + v.verb.zdroje.map((z, i) => rjJmenoZdroje(i) + ' ' + rjTri(z.verb)).join(', ') + ')' : '';
         const verbTxt = kv.limit == null ? 'limit verbu neznámý, jen vojsko doma'
-            : 'verb ' + rjTri(kv.v) + poZemich + (kv.max ? ' — šetřím, max by bylo ' + rjTri(kv.max) : '');
+            : 'verb ' + rjTri(kv.v) + poZemich + (kv.uspora ? ' — nejlevněji, ' + (kv.uspora === 'zl' ? (v.verb.zlato + v.verb.domyZlato) + ' zl' : v.verb.mana + ' many')
+                : kv.max ? ' — šetřím, max by bylo ' + rjTri(kv.max) : '');
         const kolTxt = r.kolZ != null ? ' · kol ' + rjKola() + ' místo ' + r.kolZ : '';
         const nestaci = v.chyby.filter(c => /nestačí/.test(c.text));
 
@@ -3550,9 +3718,15 @@ if (!window.DarkElfUtils) {
         let chybiTxt = '';
         if (v.chyby.length && nestaci.length) {
             const kde = nestaci.map(c => c.slot).filter((x, i, a) => a.indexOf(x) === i).join(', ');
-            const moznosti = rjChybiJednotek(P, st, r);
+
+            const cz = kv.chybiZdroje;
+            const kc = (c, n) => n + (c === 'zl' ? ' zl' : ' many');
+            const moznosti = cz ? [] : rjChybiJednotek(P, st, r);
             const viceZdroju = (P.zdroje || []).length > 1;
-            chybiTxt = moznosti.length
+            chybiTxt = cz
+                ? 'chybí ' + cz.pres.map(p => kc(p[0], p[1])).join(' a ') + ' (' + kde + ') · nejlevnější verb na všechno ' + rjTri(cz.v)
+                    + ' za ' + ['zl', 'mana'].filter(c => cz.cena[c] > 0).map(c => kc(c, cz.cena[c])).join(' + ')
+                : moznosti.length
                 ? 'chybí ' + moznosti.map(m => '+' + rjKusu(m.n, m.t) + (viceZdroju ? ' v ' + rjJmenoZdroje(m.zi) : '')).join(' nebo ') + ' (' + kde + ')'
                 : kde + ' nevyjde ani s ' + RJ_STROP_POSILY + ' jednotkami navíc';
         }
@@ -3596,17 +3770,24 @@ if (!window.DarkElfUtils) {
         }
         const d = rjVstupy();
         let kv = rjKolikVerbovat(d, vz), v, R = null;
+        const co = rjUspora(P);
         if (P.omezRytire) {
 
+            const vsichni = {};
+            Object.keys(P.sloty).forEach(x => { if (P.sloty[x].zem) vsichni[x] = true; });
+            kv = rjVerbDoRozpoctu(P, d, vz, kv, vsichni);
             v = rjBudget(P, d, kv);
             R = {};
             Object.keys(v.sloty).forEach(x => { R[x] = !!P.sloty[x].r; });
-            if (kv.limit != null && !P.maxVerb) kv = rjNejmensiVerb(P, d, kv, R);
-            v = rjHledej(P, d, kv, R);
-        } else {
-            if (kv.limit != null && !P.maxVerb) kv = rjNejmensiVerb(P, d, kv);
-            v = rjHledej(P, d, kv);
+        } else if (!co) kv = rjVerbDoRozpoctu(P, d, vz, kv, null);
+
+        const levny = co && !kv.nevyslo ? rjNejlevnejsiVerb(P, d, vz, kv, R, co) : null;
+        if (levny) kv = levny;
+        else {
+            if (co && !P.omezRytire) kv = rjVerbDoRozpoctu(P, d, vz, kv, null);
+            if (kv.limit != null && !P.maxVerb && !kv.nevyslo) kv = rjNejmensiVerb(P, d, kv, R);
         }
+        v = rjHledej(P, d, kv, R);
         return { d: d, kv: kv, v: v, kolZ: kolZ, R: R };
     }
 
@@ -3623,7 +3804,9 @@ if (!window.DarkElfUtils) {
             out.push(den(0), sR.length, den(1), den(2));
         }
         const padli = Object.keys(v.sloty).reduce((s, k) => rjSecti(s, v.sloty[k].padli), [0, 0, 0]);
-        const verb = r.kv.v || [0, 0, 0];
+        const verb = r.kv.v || [0, 0, 0], co = rjUspora(P);
+
+        if (co) out.push(co === 'zl' ? v.verb.zlato + v.verb.domyZlato : v.verb.mana);
         out.push(verb[0] + verb[1] + verb[2], padli[2], padli[1], padli[0]);
         return out;
     }
@@ -3896,7 +4079,7 @@ if (!window.DarkElfUtils) {
     function rjVychozi() {
 
         const P = { v: 2, hrdina: '', heroAbs: 0, heroPct: 0, rozpocetZl: 0, rozpocetMana: 0,
-                    navrhInfo: '', kol: '', zombie: true, omezRytire: false, maxVerb: false,
+                    navrhInfo: '', kol: '', zombie: true, omezRytire: false, budgetZl: false, budgetMana: false, maxVerb: false,
                     rasa: raceName, zdroje: [{ zem: '', dom: ['', '', ''], limit: '', verbZ: RJ_VERB_VYCHOZI.slice() }], vetve: [], dny: 1,
                     sloty: {}, rozdel: {} };
         rjPouzijStrukturu(P, { dny: 1, zdroju: 1, vetve: [{ zdroj: 0, dal: [] }] });
@@ -3904,7 +4087,7 @@ if (!window.DarkElfUtils) {
     }
 
     const RJ_POLE_PLANU = ['heroAbs', 'heroPct', 'hrdina', 'rozpocetZl', 'rozpocetMana', 'navrhInfo', 'kol', 'kolMin', 'kolNavrh', 'stavbyVidet', 'porodVidet',
-                           'zombie', 'omezRytire', 'maxVerb', 'rasa', 'odemknuto', 'den0', 'heroZ'];
+                           'zombie', 'omezRytire', 'budgetZl', 'budgetMana', 'maxVerb', 'rasa', 'odemknuto', 'den0', 'heroZ'];
 
     function rjZPlanuV1(ul) {
         const v = rjVychozi();
@@ -4478,7 +4661,7 @@ if (!window.DarkElfUtils) {
             : (rjVlastni ? ' · ze zemí ' : ' · zdroje ') + jmenaZdroju.join(', ');
         radky.push('Rozjezd ' + rjNazevStruktury(P) + (rjData && rjData.den ? ' · den ' + rjData.den : '')
             + (rjVlastni ? ' · ✎ vlastní zadání · ' + rjRasaCz() : '') + odkud
-            + (P.omezRytire ? ' · Budget rozjezd' : '') + (P.maxVerb ? ' · Max verb' : ''));
+            + (P.omezRytire ? ' · Budget DEky' : '') + (rjUspora(P) === 'zl' ? ' · Budget zlato' : rjUspora(P) === 'mana' ? ' · Budget mana' : '') + (P.maxVerb ? ' · Max verb' : ''));
         if (cislo(P.heroAbs) || cislo(P.heroPct)) {
             radky.push('hrdina ' + (hrdina ? (hrdina.jmeno || 'hrdina') + ' ' : '') + '(' + cislo(P.heroAbs) + ', +' + cislo(P.heroPct) + ' %)');
         }
@@ -4676,6 +4859,7 @@ if (!window.DarkElfUtils) {
         .rj-plus.rj-off { color: #555; border-color: #333; cursor: default; }
         .rj-tg { cursor: pointer; border: 1px solid #555; padding: 0 4px; color: #999; background: #333; }
         .rj-tg.rj-on { color: #ffcc00; border-color: #aa8800; font-weight: bold; }
+        .rj-ik { height: 11px; vertical-align: -1px; }
         .rj-tg.rj-velke { font-size: 13px; padding: 2px 10px; }
         .rj-tg.rj-off { color: #555; border-color: #333; cursor: default; font-weight: normal; }
         .rj-tg.rj-stoji { color: #ffcc00; border-color: #aa8800; border-style: dashed; font-weight: bold; }
@@ -5132,7 +5316,12 @@ if (!window.DarkElfUtils) {
         rjKoren.querySelector('.rj-telo').innerHTML = hlavicka + '<div class="rj-rozlozeni"><div class="rj-nastaveni">' + rjRadekStruktury() + `
 ${(() => {
 
-            const ovladani = `<span class="rj-tg${P.omezRytire ? ' rj-on' : ''}" data-tg="omezRytire" title="Navrhni použije službu rytíř (×1,1) co nejméně — jen u útoků, které bez něj nestačí (i za cenu větších ztrát). Upozorní, jen když je rytíř potřeba u všech útoků. Ruční zaškrtnutí R tím zakázané není.">Budget rozjezd</span>
+            const budget = (cesta, ikona, co, plati, titulek) => rjPrepinac(cesta,
+                'Budget <img class="rj-ik" src="/images/' + ikona + '" alt="' + co + '">', P[cesta] && plati, !plati,
+                'Budget (' + co + '): ' + (plati ? titulek : 'jednotky téhle rasy nic takového nestojí.'));
+            const ovladani = `${budget('omezRytire', 'sluzby/de.gif', 'DEky', true, 'Navrhni použije službu rytíř (×1,1) co nejméně — jen u útoků, které bez něj nestačí (i za cenu větších ztrát). Upozorní, jen když je rytíř potřeba u všech útoků. Ruční zaškrtnutí R tím zakázané není. Má přednost před Budgetem na zlato a manu.')}
+                ${budget('budgetZl', 's/mon.gif', 'zlato', rjPlatiRasa('zl'), 'Navrhni najde verb, který stojí nejmíň zlata i s domy — klidně víc jedniček místo dvojek. Bez něj hledá co nejmíň jednotek.')}
+                ${budget('budgetMana', 's/man.gif', 'mana', rjPlatiRasa('mana'), 'Navrhni najde verb, který stojí nejmíň many. Bez něj hledá co nejmíň jednotek.')}
                 <span class="rj-tg${P.maxVerb ? ' rj-on' : ''}" data-tg="maxVerb" title="Navrhni naverbuje, co limit a rozpočet dovolí, místo obvyklého „jen co je potřeba". Na rozjezd to není třeba — hodí se, když jdeš na kontakt s nepřítelem a chceš dopředu poslat co největší armádu.">Max verb</span>
                 <span class="rj-tg${P.stavbyVidet ? ' rj-on' : ''}" data-stavby title="Zobrazí u každého zdroje útočné stavby. Jsou jen na zkoušku: zaškrtnutá stavba se přičte k síle dnešních útoků z té země a její cena do rozpočtu. Skript nikde nekontroluje, jestli tam opravdu stojí.">Útočné stavby</span>
                 <span class="rj-tg${P.porodVidet ? ' rj-on' : ''}" data-porod title="Zobrazí u každého zdroje sýpku a magický háj a porodnost země. Co v zemi stojí (podle auto_domy), svítí samo a vypnout nejde; ostatní jde zaškrtnout na zkoušku — zvětší přírůstek obyvatel, a tím verb max. Počítá se, jen dokud je tohle tlačítko zapnuté. Cena se do rozpočtu nepočítá, jen do řádku Stavby.">Porodnost</span>
@@ -5592,6 +5781,9 @@ ${(() => {
                 let obj = rjPlan;
                 for (let i = 0; i < casti.length - 1 && obj; i++) obj = obj[casti[i]];
                 if (obj) obj[casti[casti.length - 1]] = !obj[casti[casti.length - 1]];
+
+                const proti = ['budgetZl', 'budgetMana', 'maxVerb'];
+                if (proti.includes(cesta) && rjPlan[cesta]) proti.forEach(k => { if (k !== cesta) rjPlan[k] = false; });
 
                 const mStret = /^sloty\.([A-Z]+)\.stret$/.exec(cesta);
                 if (mStret && obj && obj.stret) {

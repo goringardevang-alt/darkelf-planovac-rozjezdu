@@ -26,7 +26,8 @@ nebo **⚠ počet chyb**.
 1. **struktura** — předvolby tvaru rozjezdu a tvoje uložené (kapitola 2)
 2. **+ zdroj** — další tvoje země, ze které se dnes útočí
 3. **hrdina** — tvoji hrdinové ve zdrojích; útok a % jdou přepsat
-4. **Budget rozjezd** — Navrhni použije co nejméně rytířů
+4. **Budget** (tři tlačítka) — Navrhni šetří DEky (co nejméně rytířů), zlato, nebo manu
+   (kapitola 6)
 5. **Max verb** — Navrhni naverbuje, co limit a rozpočet dovolí
 6. **Útočné stavby** a **Porodnost** — u zdrojů útočné stavby na zkoušku, resp. sýpka
    a háj na zkoušku k verbu max (na obrázku zapnutá, řádek pod Zdrojem 1; kapitola 6)
@@ -149,16 +150,23 @@ jen tehdy, když ji plán do té doby dobude.
 - Navrhni naverbuje **jen tolik, kolik je potřeba**, aby všechno prošlo. Pak hledá
   rozdělení s co nejmenšími ztrátami (trojka je dražší než všechny dvojky, dvojka než
   všechny jedničky).
-- **Budget rozjezd**: co nejméně rytířů — napřed u dnešních útoků, pak celkem. Potřebu
-  dalších dnů plánovač odhaduje z nejhoršího růstu neutrálky, takže tamní rytíř nejspíš
-  potřeba nebude.
+- **Budget** říká, na čem má Navrhni ušetřit nejvíc. Jsou to tři tlačítka s ikonkami:
+  - **DEky**: co nejméně rytířů — napřed u dnešních útoků, pak celkem. Potřebu dalších dnů
+    plánovač odhaduje z nejhoršího růstu neutrálky, takže tamní rytíř nejspíš potřeba nebude.
+  - **zlato**: verb, který stojí nejmíň zlata i s domy, klidně víc jedniček místo dvojek.
+    Bez něj hledá Navrhni co nejmíň jednotek, a to nemusí být nejlevnější.
+  - **mana**: totéž pro manu. Když jednotky tvé rasy manu nestojí, je tlačítko zašedlé.
+
+  DEky jdou zapnout spolu se zlatem nebo manou a mají přednost. Zlato, mana a Max verb se
+  navzájem vypínají.
 - **Max verb**: naverbuje, co limit a rozpočet dovolí (třeba před střetem s nepřítelem).
 - Přebytečné vojsko jde za hrdinou.
 - **Hrdina**: když H není zapnuté nikde, Navrhni ho dosadí sám k dnešnímu útoku, kde
   pomůže nejvíc („· hrdina → B"). Pak už ho nechá, kde je — chceš-li, ať ho dosadí znovu,
   vypni H.
 - Když plán nevyjde, Navrhni napíše, kolik jednotek chybí: „nevyšlo — chybí +4 jedničky
-  nebo +2 dvojky (H)".
+  nebo +2 dvojky (H)". Když by se verb do limitů vešel a chybí jen rozpočet, napíše kolik:
+  „chybí 99 zl (A) · nejlevnější verb na všechno 67·20·0 za 3140 zl".
 
 Cíle a „přeposílá" Navrhni nemění, hrdinu jen dosadí, když není nikde. Na stejné zadání
 dá vždy stejný plán.
@@ -200,6 +208,9 @@ Cena jde jen do řádku **Stavby**, rozpočet nehlídá.
   zbývající kola dnes. Zapni **nejmíň** a Navrhni dohledá nejmenší počet kol, se kterým
   plán ještě projde, a zapíše ho sem — kolo navíc bývá cennější než pár jednotek.
 - **Rozpočet**: kolik zlata (verb i domy) a many můžeš dnes dát. Prázdné = nehlídá se.
+  Když se do něj plán s dvojkami nevejde, Navrhni zkusí levnější směs s jedničkami. Nestačí-li
+  ani ta, naplánuje, co jde, a napíše, kolik chybí. Cechy se do rozpočtu nepočítají, takže
+  zlato na ně si odečti předem.
 - **Stavby** v souhrnu: co by stály zapnuté útočné stavby, sýpka a háj na zkoušku a cechy,
   které si verb vynutí (Cech války u dvojek, Cech magie u trojek). Je to **jen informace**, do rozpočtu se to
   nepočítá.
