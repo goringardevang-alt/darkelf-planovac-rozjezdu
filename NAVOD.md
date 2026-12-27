@@ -114,6 +114,9 @@ skutečné číslo znáš, napiš ho do políčka **ručně**.
 7. **karta přeposílky** — kam se zítra rozdělí vojsko z dobyté země
 
 - **síla**: ✓ stačí / ✗ chybí, **padne**: ztráty.
+- **obrana**: obrana vojska, které v dobyté zemi zůstane přes noc (přeživší + přesuny,
+  a hrdina, když tam skončí). Obyvatelé ani stavby v ní nejsou. Poznáš z ní, jestli zem
+  s armádou ze samých dvojek nenabízíš sousedovi skoro zadarmo.
 - **(+N)** pod útokem: kolik jednotek toho stupně chybí. Klik je přidá (zítra do
   přesunu bokem). Šedé = odtud už to poslat nejde.
 - U Nekromantů je navíc vidět, kolik zombie vstane. Plán s nimi nepočítá, jsou to

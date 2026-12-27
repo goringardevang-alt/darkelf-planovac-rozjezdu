@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dark Elf - Plánovač rozjezdů
 // @namespace    https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu
-// @version      1.99
+// @version      1.99.1
 // @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.52.
 // @author       Gorin & Claude
 // @match        https://www.darkelf.cz/*
@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 // ─────────────────────────────────────────────────────────────
-// Dark Elf - Plánovač rozjezdů v1.99 (s Core Utils v2.52)
+// Dark Elf - Plánovač rozjezdů v1.99.1 (s Core Utils v2.52)
 //
 // Sestavený soubor — needituj ho, po aktualizaci by se změny ztratily.
 // Chyba nebo nápad: https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu/issues
@@ -2600,13 +2600,6 @@ if (!window.DarkElfUtils) {
     const mojeRasa = window.DarkElfUtils.MapAPI.getMyRace();
     const raceName = (mojeRasa && UnitStats[mojeRasa.key]) ? mojeRasa.key : 'men';
     const czechRaceName = window.DarkElfUtils.Races.byKey(raceName)?.cz || raceName;
-    const raceData = UnitStats[raceName];
-    const UNITS = {
-        T1: { attack: raceData[1].attack, defence: raceData[1].defence },
-        T2: { attack: raceData[2].attack, defence: raceData[2].defence },
-        T3: { attack: raceData[3].attack, defence: raceData[3].defence }
-    };
-
     function cislo(v) {
         return Math.max(0, parseInt(v, 10) || 0);
     }
@@ -5354,6 +5347,22 @@ ${(() => {
         rjObnov();
     }
 
+    function rjObranaSlotu(z) {
+        if (!z) return 0;
+        const a = z.zitra || [0, 0, 0];
+        const u = UnitStats[rjRasa()];
+        const zaklad = a[0] * u[1].defence + a[1] * u[2].defence + a[2] * u[3].defence;
+        const h = z.hrdina ? rjHrdinaObrana() : null;
+        return Math.floor(zaklad * (100 + (h ? h.pct : 0)) / 100) + (h ? h.abs : 0);
+    }
+
+    rjDoplnky.obrana = (x) => `<div class="rj-r"><span class="rj-l" title="Obrana vojska, které v téhle zemi zůstane stát přes noc (přeživší + přesuny). Obyvatelé ani stavby se nepočítají — patří zemi, ze které útočíš. Hrdina jen tam, kde opravdu skončí.">obrana</span><b data-o="${x}.obrana"></b></div>`;
+
+    function rjHrdinaObrana() {
+        const h = (rjHrdinove || []).filter(q => String(q.id) === String((rjPlan || {}).hrdina))[0];
+        return h ? { abs: cislo(h.obrana), pct: cislo(h.pctObrana) } : null;
+    }
+
     function rjDoplnHrdinu(P) {
         if (rjVlastni || P.hrdina || !rjHrdinove || !rjHrdinove.length) return;
         const h = rjHrdinove[0];
@@ -5408,6 +5417,9 @@ ${(() => {
             } else nastav(x + '.pu', '<span class="rj-zle-t">?</span>');
             nastav(x + '.sila', z.pu ? `<span class="${z.ok ? 'rj-ok-t' : 'rj-zle-t'}">${z.sila}${z.ok ? ' ✓' : ' ✗ (−' + (z.pu.pu - z.sila) + ')'}</span>` : z.sila);
             nastav(x + '.padli', rjNic(z.padli) ? '' : 'padne −' + z.padli.join('·−'));
+
+            const obr = rjObranaSlotu(z);
+            nastav(x + '.obrana', obr + (z.hrdina && rjHrdinaObrana() ? ' <span class="rj-sedy">s hrdinou</span>' : ''));
 
             const zombieTxt = !(z.zombie || z.zombieMax) ? ''
                 : ` <span class="rj-sedy" title="Bonus rasy Nekromantů: 10 % ze zabitých nepřátelských vojáků a obyvatel se ihned po dobytí země přemění na zombie (jednotky prvního stupně), v zemi musí být volné domy. Plán s nimi nepočítá — vstanou navíc.">(+${rjZombieRozsah(z)} zombie navíc)</span>`;
