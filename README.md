@@ -19,6 +19,8 @@ a ztrátami.
   se kterým všechno projde, a když rozpočet nestačí, napíše, kolik chybí,
 - **obrana ≥** u útoku: Navrhni pošle tolik, aby v dobyté zemi zbyla zadaná obrana, a přebytek
   nechá doma,
+- **trojek =** u útoku: napíšeš, kolik trojek má v dobyté zemi zůstat, a Navrhni složí útok a přesun
+  tak, aby jich padlo co nejmíň,
 - plány jen na dnešek počítá přesně, počítání běží na pozadí a jde kdykoli **zastavit**,
 - u každé zdrojové země zvlášť, co v ní smí vzniknout (dvojky chtějí Cech války, trojky Cech magie),
 - hlídá, kam se vojsko vůbec dostane: sousedi a přes volný průchod; kde průchod chybí, napíše,

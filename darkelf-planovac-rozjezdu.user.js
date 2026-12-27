@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dark Elf - Plánovač rozjezdů
 // @namespace    https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu
-// @version      2.2
+// @version      2.3
 // @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.52.
 // @author       Gorin & Claude
 // @match        https://www.darkelf.cz/*
@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 // ─────────────────────────────────────────────────────────────
-// Dark Elf - Plánovač rozjezdů v2.2 (s Core Utils v2.52)
+// Dark Elf - Plánovač rozjezdů v2.3 (s Core Utils v2.52)
 //
 // Sestavený soubor — needituj ho, po aktualizaci by se změny ztratily.
 // Chyba nebo nápad: https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu/issues
@@ -2738,7 +2738,7 @@ if (!window.DarkElfUtils) {
     function rjNovySlot() {
 
         return { zem: '', pu: '', u: [0, 0, 0], p: [0, 0, 0], pj: [], h: false, hz: false, r: false, w: false,
-                 stret: false, maxv: false, dal: 'utok', obr: '' };
+                 stret: false, maxv: false, dal: 'utok', obr: '', t3: '' };
     }
 
     function rjNovyZdroj(P, uz) {
@@ -3060,6 +3060,16 @@ if (!window.DarkElfUtils) {
     const rjHlidaObranu = (P, st, H) => [].concat(st.den[0], st.den[1], st.den[2])
         .filter(x => P.sloty[x] && P.sloty[x].zem && rjCil(P.sloty[x]) > 0 && !(H && H[x] && H[x].u));
 
+    const rjT3 = (s) => s && s.t3 !== '' && s.t3 != null ? cislo(s.t3) : null;
+
+    function rjTrojky(P, st, H) {
+        const out = {}, moje = st.den[0].filter(x => P.sloty[x] && P.sloty[x].zem && !(H && H[x] && H[x].u));
+        const zdroje = {};
+        moje.forEach(x => { if (rjT3(P.sloty[x]) != null) zdroje[st.zdroj(x)] = true; });
+        moje.forEach(x => { if (zdroje[st.zdroj(x)]) out[x] = rjT3(P.sloty[x]) || 0; });
+        return out;
+    }
+
     function rjRychleHodnoceni(P, d, st, vaha) {
         const S = P.sloty, H = d.hotove || {}, ut = rjUtoky();
         const uA = ut[0], uB = ut[1], uC = ut[2], vA = vaha[0], vB = vaha[1], vC = vaha[2];
@@ -3078,6 +3088,7 @@ if (!window.DarkElfUtils) {
             const k = krok(x, 0, x === hrdinaZ, ((d.zdroje || [])[st.zdroj(x)] || {}).st), hx = H[x] || { pj: {} };
             k.u = hx.u ? pevne(s.u) : s.u;
             k.presuny.push(hx.p || !Array.isArray(s.p) ? pevne(s.p) : s.p);
+            if ((d.pridavek || {})[x]) k.presuny.push(d.pridavek[x]);
             rjJinam(P, st, x).forEach(i => { const q = (s.pj || [])[i]; if (q) k.presuny.push(hx.pj[i] ? pevne(q) : q); });
             dnes.push(k);
         });
@@ -3227,10 +3238,14 @@ if (!window.DarkElfUtils) {
             const k = i + '|' + n;
             return k in domy ? domy[k] : (domy[k] = kb.domyCena(P.zdroje.map((z, j) => j === i ? [n, 0, 0] : [0, 0, 0])));
         };
+        const T3 = rjTrojky(P, st, H);
+        let odch = 0;
+        const hlida = (i) => Object.keys(T3).some(x => st.zdroj(x) === i);
         const zeme = P.zdroje.map((z, i) => ({
+            hlida: hlida(i),
             i: i, doma: ((d.zdroje[i] || {}).doma || [0, 0, 0]).map(cislo), limit: (kb.limity || [])[i] || 0, smi: smi[i],
 
-            silny: [0, 1, 2].filter(t => smi[i][t]).sort((a, b) => ut[b] - ut[a])[0],
+            silny: [0, 1, 2].filter(t => smi[i][t] && !(t === 2 && hlida(i))).sort((a, b) => ut[b] - ut[a])[0],
             utoky: st.den[0].filter(x => S[x] && S[x].zem && st.zdroj(x) === i && !(H[x] && H[x].u))
         }));
         const soucet = (rec) => rec.reduce(rjSecti, [0, 0, 0]);
@@ -3265,19 +3280,67 @@ if (!window.DarkElfUtils) {
             return out;
         };
 
+        const zpusobyT = (x, r, mx, bezObr, vedle) => {
+            const pu = d.puNa(x, 0), cil = pu ? pu.pu : 0, cilObr = bezObr ? 0 : rjCil(S[x]);
+            if (!(cil > 0) || !(ut[0] > 0)) return [[0, 0, 0, 0]];
+            const pam = sily[x + r] = sily[x + r] || [], stavby = (d.zdroje[st.zdroj(x)] || {}).st, stret = rjStret(P, x);
+            const sila = (z) => pam[z] !== undefined ? pam[z] : (pam[z] = d.silaSouctu(z, x === hrdina, r, !!S[x].w, stavby));
+            const padne = (c, z) => rjZtraty([c, 0, 0], sila(z), cil)[0];
+            const nejmin = (c, l) => {
+                let hi = 1;
+                const jde = (z) => sila(z) >= cil && padne(c, z) <= l;
+                while (!jde(hi)) { hi *= 2; if (hi > 1e7) return null; }
+                let lo = 0;
+                while (lo < hi) { const m = (lo + hi) >> 1; if (jde(m)) hi = m; else lo = m + 1; }
+                return lo;
+            };
+            const nej = new Map(), od = Math.max(0, T3[x] - (vedle || 0)), po = T3[x] + (vedle || 0);
+            for (let c = 0; c <= Math.min(mx[2], Math.ceil(po * 1.5) + 1); c++) for (let l = 0; l <= Math.floor(c / 3); l++) {
+                if (c - l > po) continue;
+                const soucet = nejmin(c, l);
+                if (soucet == null) continue;
+                for (let b = 0; b <= mx[1]; b++) {
+                    let a = Math.max(0, Math.ceil((soucet - b * ut[1] - c * ut[2]) / ut[0]));
+                    if (a > mx[0]) continue;
+                    const z = (n) => n * ut[0] + b * ut[1] + c * ut[2];
+                    for (let cele = Math.max(od, c - l); cele <= po; cele++) {
+                        let q = a;
+                        if (cilObr) {
+                            const ob = (n) => { const p = rjZtraty([n, b, 0], sila(z(n)), cil); return d.obrana(n - p[0], b - p[1], cele, x === hrdina); };
+                            if (ob(mx[0]) < cilObr) continue;
+                            let hi = mx[0];
+                            while (q < hi) { const m = (q + hi) >> 1; if (ob(m) >= cilObr) hi = m; else q = m + 1; }
+                        }
+                        const y = cele - (c - padne(c, z(q)));
+                        if (y < 0 || (stret && y > 0) || c + y > mx[2]) continue;
+                        const k = b * 1e5 + c + y, o = nej.get(k);
+                        if (!o || q < o[0]) nej.set(k, [q, b, c + y, y]);
+                    }
+                }
+            }
+            return Array.from(nej.values());
+        };
+
         const tabulky = {};
         const tabulka = (z, zvlast) => {
-            const k = z.i + '|' + zvlast;
+            const k = z.i + '|' + zvlast + '|' + odch;
             if (tabulky[k]) return tabulky[k];
             const mx = [0, 1, 2].map(t => z.doma[t] + (z.smi[t] ? z.limit : 0));
+            if (z.hlida && typeof zvlast !== 'number') {
+                return (tabulky[k] = rjTabulkaZeme(z.utoky.map(x => ({ x: x, bez: zpusobyT(x, zvlast !== 'rytir', mx),
+                    zvlast: zvlast === 'rytir' ? zpusobyT(x, true, mx) : zvlast === 'obrana' && rjCil(S[x]) ? zpusobyT(x, true, mx, true)
+                        : zvlast === 'trojky' ? zpusobyT(x, true, mx, true, odch) : null })),
+                    mx, z.doma[0] + z.doma[1] + z.doma[2] + z.limit));
+            }
             return (tabulky[k] = rjTabulkaZeme(z.utoky.map(x => ({ x: x, bez: zpusoby(x, zvlast !== 'rytir', mx, 0, typeof zvlast === 'number'),
-                zvlast: zvlast === 'rytir' ? zpusoby(x, true, mx) : zvlast === 'obrana' ? (rjCil(S[x]) ? zpusoby(x, true, mx, 0, true) : null)
+                zvlast: zvlast === 'rytir' ? zpusoby(x, true, mx) : zvlast === 'obrana' || zvlast === 'trojky' ? (rjCil(S[x]) ? zpusoby(x, true, mx, 0, true) : null)
                     : zvlast != null ? zpusoby(x, true, mx, zvlast, true) : null })),
                 mx, z.doma[0] + z.doma[1] + z.doma[2] + z.limit));
         };
 
         const moznosti = (z, tab, k, naplnit) => {
             const out = [], plno = [0, 0, 0];
+            if (z.hlida) naplnit = false;
             if (naplnit && z.silny != null) plno[z.silny] = z.limit;
             tab.konec(k).forEach(t => {
                 const n = [0, 1, 2].map(j => Math.max(0, t[j] - z.doma[j]));
@@ -3318,7 +3381,9 @@ if (!window.DarkElfUtils) {
                         yield* tab.vrstva(q);
                         moje[q] = orez(moznosti(z, tab, q, (doraz || [])[z.i]).map(o => {
                             const c = cenaZeme(z.i, o.n);
-                            return { m: [o.n[0] + o.n[1] + o.n[2], c.zl, c.mana], n: o.n, t: o.t, k: q };
+
+                            const trojek = z.hlida && cil === 'ks' ? o.t[2] * 1e5 : 0;
+                            return { m: [o.n[0] + o.n[1] + o.n[2] + trojek, c.zl, c.mana], n: o.n, t: o.t, k: q };
                         }));
                     }
                     const dalsi = [];
@@ -3349,7 +3414,7 @@ if (!window.DarkElfUtils) {
                 for (;;) {
                     let nej = -1, nejC = null;
                     zeme.forEach((z, i) => {
-                        if (!z.utoky.length || !z.smi[t] || kusu[i] >= z.limit) return;
+                        if (!z.utoky.length || !z.smi[t] || (t === 2 && z.hlida) || kusu[i] >= z.limit) return;
                         const k = [(napred || [])[i] ? 0 : 1, domyZl(i, kusu[i] + 1) - domyZl(i, kusu[i])];
                         if (!nejC || rjLexMensi(k, nejC)) { nejC = k; nej = i; }
                     });
@@ -3368,12 +3433,12 @@ if (!window.DarkElfUtils) {
                 const projde = function* (t, n) {
                     const doma = z.doma.slice(); doma[t] += n;
                     const z2 = Object.assign({}, z, { doma: doma }), mx = [0, 1, 2].map(j => doma[j] + (z.smi[j] ? z.limit : 0));
-                    const tab = rjTabulkaZeme(z.utoky.map(x => ({ x: x, bez: zpusoby(x, true, mx), zvlast: null })), mx, doma[0] + doma[1] + doma[2] + z.limit);
+                    const tab = rjTabulkaZeme(z.utoky.map(x => ({ x: x, bez: z.hlida ? zpusobyT(x, true, mx) : zpusoby(x, true, mx), zvlast: null })), mx, doma[0] + doma[1] + doma[2] + z.limit);
                     yield* tab.vrstva(0);
                     return moznosti(z2, tab, 0, false).length > 0;
                 };
                 if (yield* projde(0, 0)) continue;
-                const stupne = [0, 1, 2].filter(t => z.smi[t]);
+                const stupne = [0, 1, 2].filter(t => z.smi[t] && !(t === 2 && z.hlida));
                 for (const t of stupne.length ? stupne : [0]) {
                     let lo = 1, hi = RJ_STROP_POSILY;
                     if (!(yield* projde(t, hi))) { out.push({ zi: z.i, t: t, n: null }); continue; }
@@ -3395,7 +3460,17 @@ if (!window.DarkElfUtils) {
             }
             return nej;
         };
-        return { zeme: zeme, vyber: vyber, vyberNejmensiZlo: vyberNejmensiZlo, dosyp: dosyp, chybi: chybi, soucet: soucet, cena: cena };
+
+        const vyberTrojek = function* (cil, strop) {
+            const zkus = function* (n) { odch = n; try { return yield* vyber(cil, strop, 'trojky', null); } finally { odch = 0; } };
+            let hi = Math.max.apply(null, Object.keys(T3).map(x => Math.max(T3[x], ((d.puNa(x, 0) || {}).pu || 0) / Math.max(1, ut[2]) + 2)).concat(1)) | 0, lo = 0;
+            const pocet = (s) => Object.keys(s.zvlast).length;
+            let nej = yield* zkus(hi);
+            if (!nej) return null;
+            while (lo < hi) { const m = (lo + hi) >> 1, s = yield* zkus(m); if (s && pocet(s) <= pocet(nej)) { nej = s; hi = m; } else lo = m + 1; }
+            return nej;
+        };
+        return { trojky: T3, vyberTrojek: vyberTrojek, zeme: zeme, vyber: vyber, vyberNejmensiZlo: vyberNejmensiZlo, dosyp: dosyp, chybi: chybi, soucet: soucet, cena: cena };
     }
 
     const rjBezRozpoctu = (d) => Object.assign({}, d, { rozpocet: null });
@@ -3442,9 +3517,11 @@ if (!window.DarkElfUtils) {
                 const naBod = (t) => ob[t] > 0 ? (d.ceny[t][q] || 0) / ob[t] : Infinity;
                 D.dosyp(sel.rec, strop, silne.slice().sort((a, b) => (naBod(a) - naBod(b)) || (ob[b] - ob[a])), D.zeme.map(z => z.utoky.some(x => sel.zvlast[x])));
             }
+            const vedle = !sel && Object.keys(D.trojky).length ? yield* D.vyberTrojek(cil, strop) : null;
+            if (vedle) sel = vedle;
             if (!sel) sel = yield* D.vyberNejmensiZlo(cil, strop, strop ? null : vsude);
             if (!sel) return null;
-            if (strop && !jenObr) {
+            if (strop && !jenObr && !vedle) {
 
                 const q = strop.zl < Infinity ? 0 : 1, naBod = (t) => d.ceny[t][q] / ut[t];
                 D.dosyp(sel.rec, strop, silne.slice().sort((a, b) => naBod(a) - naBod(b)), D.zeme.map(z => z.utoky.some(x => sel.zvlast[x])));
@@ -3469,7 +3546,7 @@ if (!window.DarkElfUtils) {
             R = {};
             Object.keys(P.sloty).forEach(x => { if (P.sloty[x].zem) R[x] = !vyslo || !!sel.zvlast[x]; });
         }
-        return { kv: kv, R: R };
+        return { kv: kv, R: R, D: D, vyslo: vyslo, strop: strop };
     }
 
     function* rjHledej(P, d, kv, pevneR, rychle, budget) {
@@ -4080,6 +4157,11 @@ if (!window.DarkElfUtils) {
         const projde = function* (n) {
             P.kol = String(n);
             const d = rjVstupy();
+            if (!jenDnes && Object.keys(rjTrojky(P, rjSt(P), d.hotove)).length) {
+                const ok = !(yield* rjNavrhniTrojky(P, vz, true)).v.chyby.some(c => c.slot !== 'verb');
+                vrat();
+                return ok;
+            }
             if (jenDnes) return !!(yield* rjDnes(P, d, rjKolikVerbovat(rjBezRozpoctu(d), vz)).vyber('ks', rjStropRozpoctu(d), null, null));
             const kv = rjKolikVerbovat(d, vz);
 
@@ -4133,7 +4215,7 @@ if (!window.DarkElfUtils) {
             : 'verb ' + rjTri(kv.v) + verbPoZemich + (kv.uspora ? ' — nejlevněji, ' + (kv.uspora === 'zl' ? (v.verb.zlato + v.verb.domyZlato) + ' zl' : v.verb.mana + ' many')
                 : kv.max ? ' — šetřím, max by bylo ' + rjTri(kv.max) : '');
         const kolTxt = r.kolZ != null ? ' · kol ' + rjKola() + ' místo ' + r.kolZ : '';
-        const nestaci = v.chyby.filter(c => /nestačí/.test(c.text));
+        const nestaci = v.chyby.filter(c => /nestačí|^trojek/.test(c.text));
 
         const utoky = Object.keys(v.sloty).filter(x => v.sloty[x].pu);
         const sRytirem = P.omezRytire ? utoky.filter(x => P.sloty[x].r).sort() : [];
@@ -4147,12 +4229,12 @@ if (!window.DarkElfUtils) {
 
         let chybiTxt = '';
         if (v.chyby.length && nestaci.length) {
-            const kde = nestaci.map(c => c.slot + (/^obrana/.test(c.text) ? ' obrana' : '')).filter((x, i, a) => a.indexOf(x) === i).join(', ');
+            const kde = nestaci.map(c => c.slot + (/^obrana/.test(c.text) ? ' obrana' : /^trojek/.test(c.text) ? ' trojky' : '')).filter((x, i, a) => a.indexOf(x) === i).join(', ');
 
             const cz = kv.chybiZdroje;
             const kc = (c, n) => n + (c === 'zl' ? ' zl' : ' many');
             if (!cz) yield 'kolik jednotek chybí';
-            const jenDnes = rjJenDnes(P, st), viceZdroju = (P.zdroje || []).length > 1;
+            const jenDnes = rjJenDnes(P, st) || !!r.trojky, viceZdroju = (P.zdroje || []).length > 1;
 
             const poZemich = cz || !jenDnes ? [] : yield* rjDnes(P, r.d, rjKolikVerbovat(rjBezRozpoctu(r.d), vz)).chybi();
             const moznosti = cz ? [] : jenDnes ? poZemich.filter(m => m.n != null) : yield* rjChybiJednotek(P, st, r);
@@ -4165,6 +4247,7 @@ if (!window.DarkElfUtils) {
                 : moznosti.length && !bezRady
                 ? 'chybí ' + (jenDnes ? zemi.map(z => moznosti.filter(m => m.zi === z).map(posila).join(' nebo ')).join(' a ')
                     : moznosti.map(posila).join(' nebo ')) + ' (' + kde + ')'
+                : r.trojky && !poZemich.length ? kde + ' nevychází'
                 : kde + ' nevyjde ani s ' + RJ_STROP_POSILY + ' jednotkami navíc';
         }
 
@@ -4201,12 +4284,124 @@ if (!window.DarkElfUtils) {
     }
 
     function* rjNavrhniBeh(P, vz) {
+        if (Object.keys(rjTrojky(P, rjSt(P), rjVstupy().hotove)).length) return yield* rjNavrhniTrojky(P, vz);
         const r = yield* rjNavrhniVerb(P, vz), hlidane = rjHlidaObranu(P, rjSt(P), r.d.hotove);
         if (!hlidane.length) return r;
 
         if (!r.presne && r.v.chyby.some(c => /^obrana/.test(c.text))) yield* rjVerbProObranu(P, r, vz);
         rjNechDoma(P, r, hlidane);
         return r;
+    }
+
+    function* rjNavrhniTrojky(P, vz, bezKol) {
+        let kolZ = null;
+        if (!bezKol) {
+            P.kolNavrh = null;
+            if (P.kolMin) {
+                const puvodni = rjKola(), nalezeno = yield* rjNejmeneKol(P, vz);
+                if (nalezeno != null && nalezeno < puvodni) { kolZ = puvodni; P.kolNavrh = nalezeno; }
+            }
+        }
+        const d = rjVstupy(), co = rjUspora(P), st = rjSt(P), S = P.sloty, jenDnes = rjJenDnes(P, st);
+        const p = yield* rjPresnyVerb(P, d, vz, co), D = p.D, X = Object.keys(D.trojky), nZ = P.zdroje.length;
+        const nuly = () => [0, 0, 0], utoky = p.kv.plan.utoky;
+        X.forEach(x => {
+            const w = utoky[x] || [0, 0, 0, 0], y = w[3] || 0;
+            S[x].u = [w[0], w[1], w[2] - y];
+            S[x].p = [0, 0, y];
+            S[x].pj = P.zdroje.map(nuly);
+            if (P.rozdel) delete P.rozdel[x];
+            S[x].r = p.R ? !!p.R[x] : true;
+        });
+        const vysledek = (x) => rjSpocti(P, d).sloty[x];
+
+        if (!p.R) X.forEach(x => {
+            const a = vysledek(x);
+            S[x].r = false;
+            const b = vysledek(x);
+            if (!a.ok || !b.ok || b.padli.some((q, i) => q > a.padli[i]) || rjObranaSlotu(b) < Math.min(rjObranaSlotu(a), rjCil(S[x]) || Infinity)) S[x].r = true;
+        });
+
+        const naDoraz = d.naDoraz || [], rec = p.kv.rozdeleni.map(a => a.slice()), pouzito = P.zdroje.map(nuly);
+        X.forEach(x => { const i = st.zdroj(x); pouzito[i] = rjSecti(pouzito[i], rjSecti(S[x].u, S[x].p)); });
+        for (const z of D.zeme.filter(q => q.hlida)) {
+            const i = z.i;
+            if (p.vyslo && (P.maxVerb || naDoraz[i]) && z.silny != null) {
+
+                let lo = 0, hi = Math.max(0, z.limit - rec[i][0] - rec[i][1] - rec[i][2]);
+                const zk = (n) => { const o = rec.map(a => a.slice()); o[i][z.silny] += n; const c = D.cena(o); return !p.strop || (c.zl <= p.strop.zl && c.mana <= p.strop.mana); };
+                while (lo < hi) { const m = (lo + hi + 1) >> 1; if (zk(m)) lo = m; else hi = m - 1; }
+                rec[i][z.silny] += lo;
+            }
+            const navic = rec[i].map((q, t) => t === 2 ? 0 : Math.max(0, q - Math.max(0, pouzito[i][t] - z.doma[t])));
+            if (!rjNic(navic)) {
+                const moje = X.filter(x => st.zdroj(x) === i);
+                const x = moje.filter(q => S[q].maxv)[0] || moje.filter(q => p.kv.plan.nevysle[q])[0] || moje.filter(q => S[q].h)[0] || moje[0];
+                const zbylo = rjPridejKTrojkam(P, d, x, navic, D.trojky[x]);
+                rec[i] = rjOdecti(rec[i], zbylo);
+                pouzito[i] = moje.reduce((a, q) => rjSecti(a, rjSecti(S[q].u, S[q].p)), [0, 0, 0]);
+            }
+            rec[i] = rjNezaporne(rjOdecti(pouzito[i], z.doma));
+        }
+
+        const H2 = Object.assign({}, d.hotove), pridavek = {}, zemeX = {};
+        X.forEach(x => {
+            const pj = {};
+            if (jenDnes) P.zdroje.forEach((z, i) => { pj[i] = true; });
+            else { pridavek[x] = S[x].p.slice(); S[x].p = [0, 0, 0]; zemeX[S[x].zem] = true; }
+            H2[x] = { u: true, p: jenDnes, pj: pj };
+        });
+        const cena = D.cena(rec.map((a, i) => D.zeme[i].hlida ? a : [0, 0, 0])), roz = d.rozpocet || {};
+        const zbyde = (mam, stoji) => mam > 0 ? Math.max(0.001, mam - stoji) : mam;
+        const maTrojky = (i) => (d.zdroje[i].doma || [])[2] > 0 || rjSmiVerb(P.zdroje[i], 2);
+        const d2 = Object.assign({}, d, {
+            hotove: H2, pridavek: pridavek,
+            naDoraz: naDoraz.map((q, i) => q && !D.zeme[i].hlida),
+            rozpocet: { zl: zbyde(roz.zl, cena.zl), mana: zbyde(roz.mana, cena.mana) },
+
+            jde: (odkud, kam, zitra) => !zitra && zemeX[kam] && P.zdroje.some((z, i) => String(z.zem) === String(odkud) && maTrojky(i))
+                ? null : d.jde(odkud, kam, zitra),
+            zdroje: d.zdroje.map((z, i) => {
+                if (!D.zeme[i].hlida) return z;
+                if (jenDnes) return Object.assign({}, z, { doma: [0, 0, 0], limitVerbu: 0 });
+                const doma = (z.doma || nuly()).map(cislo), kusu = rec[i][0] + rec[i][1] + rec[i][2];
+                const zbyva = rjNezaporne(rjOdecti(doma, pouzito[i])), v = [zbyva[0], zbyva[1], 0];
+                return Object.assign({}, z, {
+                    doma: v, leti: rjSecti((z.leti || nuly()).map(cislo), rjSecti(rjOdecti(doma, v), rec[i])),
+                    limitVerbu: z.limitVerbu != null ? Math.max(0, z.limitVerbu - kusu) : z.limitVerbu,
+                    priv: z.priv && z.priv.obyvatel != null ? Object.assign({}, z.priv, { obyvatel: z.priv.obyvatel - kusu }) : z.priv,
+                    verbZ: [rjSmiVerb(z, 0), rjSmiVerb(z, 1), false] });
+            })
+        });
+        const dalsi = !jenDnes || st.den[0].some(x => S[x].zem && !(H2[x] && H2[x].u));
+        const r2 = dalsi ? yield* rjNavrhniVerb(P, vz, d2) : null;
+
+        if (!jenDnes) X.forEach(x => { P.sloty[x].p = rjSecti(P.sloty[x].p, pridavek[x]); });
+        const r = { d: d, v: rjSpocti(P, d), kolZ: kolZ, R: p.R, trojky: D.trojky, presne: jenDnes };
+        r.kv = Object.assign({}, p.kv, { v: r.v.verb.verb.slice(), max: null,
+            nevyslo: p.kv.nevyslo || !!(r2 && r2.kv.nevyslo), chybiZdroje: p.kv.chybiZdroje || (r2 ? r2.kv.chybiZdroje : null) });
+        rjNechDoma(P, r, rjHlidaObranu(P, st, d.hotove).filter(x => !(x in D.trojky)));
+        return r;
+    }
+
+    function rjPridejKTrojkam(P, d, x, navic, trojek) {
+        const s = P.sloty[x], stret = rjStret(P, x), celkem = s.u[2] + s.p[2], puv = { u: s.u.slice(), p: s.p.slice() };
+        const kusu = navic[0] + navic[1];
+        for (let ven = 0; ven <= kusu; ven++) {
+            const b = Math.min(navic[1], kusu - ven), a = kusu - ven - b;
+            for (let c = Math.min(celkem, puv.u[2]); c >= 0; c--) {
+                s.u = [puv.u[0] + a, puv.u[1] + b, c]; s.p = [puv.p[0], puv.p[1], 0];
+                const z = rjSpocti(P, d).sloty[x], y = trojek - z.prezili[2];
+                if (!z.ok || y < 0 || c + y > celkem || (stret && y > 0)) continue;
+                const zbylo = [navic[0] - a, navic[1] - b, 0];
+                s.p[2] = y;
+                if (stret) return zbylo;
+                s.p[0] += zbylo[0]; s.p[1] += zbylo[1];
+                return [0, 0, 0];
+            }
+        }
+        s.u = puv.u; s.p = puv.p;
+        return navic;
     }
 
     function* rjVerbProObranu(P, r, vz) {
@@ -4272,15 +4467,15 @@ if (!window.DarkElfUtils) {
         r.doma = r.v.verb.zdroje.reduce((a, z) => rjSecti(a, rjNezaporne(rjOdecti(z.doma, z.zDomova))), [0, 0, 0]);
     }
 
-    function* rjNavrhniVerb(P, vz) {
+    function* rjNavrhniVerb(P, vz, dane) {
 
         let kolZ = null;
-        P.kolNavrh = null;
-        if (P.kolMin) {
+        if (!dane) P.kolNavrh = null;
+        if (P.kolMin && !dane) {
             const puvodni = rjKola(), nalezeno = yield* rjNejmeneKol(P, vz);
             if (nalezeno != null && nalezeno < puvodni) { kolZ = puvodni; P.kolNavrh = nalezeno; }
         }
-        const d = rjVstupy(), co = rjUspora(P);
+        const d = dane || rjVstupy(), co = rjUspora(P);
         if (rjJenDnes(P, rjSt(P))) {
             const p = yield* rjPresnyVerb(P, d, vz, co);
 
@@ -4325,6 +4520,7 @@ if (!window.DarkElfUtils) {
         const verb = r.kv.v || [0, 0, 0], co = rjUspora(P);
 
         if (co) out.push(co === 'zl' ? v.verb.zlato + v.verb.domyZlato : v.verb.mana);
+        if (r.trojky && !co) out.push(padli[2]);
         out.push(verb[0] + verb[1] + verb[2], padli[2], padli[1], padli[0]);
         return out;
     }
@@ -4414,6 +4610,7 @@ if (!window.DarkElfUtils) {
                         + ' sem nejde — není to soused ani soused země, se kterou máš volný průchod');
                 }
             });
+            if ((d.pridavek || {})[x]) p = rjSecti(p, d.pridavek[x]);
             const pu = d.puNa(x, 0);
             const sila = d.sila(u, x === hrdinaZ, !!s.r, !!s.w, ((d.zdroje || [])[zi] || {}).st);
             const padli = pu ? rjZtraty(u, sila, pu.pu) : [0, 0, 0];
@@ -4507,6 +4704,12 @@ if (!window.DarkElfUtils) {
             if (!z || !z.ok) return;
             const cil = rjCil(S[x]), mam = d.obrana(z.zitra[0], z.zitra[1], z.zitra[2], z.hrdina);
             if (mam < cil) chyba(x, 'obrana nestačí o ' + (cil - mam) + ' (chceš ' + cil + ')');
+        });
+
+        const T3 = rjTrojky(plan, st, H);
+        Object.keys(T3).forEach(x => {
+            const z = out.sloty[x];
+            if (z && z.ok && z.zitra[2] !== T3[x]) chyba(x, 'trojek zbude ' + z.zitra[2] + ' místo ' + T3[x]);
         });
 
         Object.keys(out.sloty).forEach(x => { const z = out.sloty[x]; if (!z.zbyde) z.zbyde = z.zitra.slice(); });
@@ -4956,6 +5159,10 @@ if (!window.DarkElfUtils) {
             return { zem: z.zem, doma: doma, odeslano: odeslano[zi], leti: leti[zi] || [0, 0, 0],
                      priv: priv ? rjRustDomova(priv, z.zem, z.po) : null, limitVerbu: lim, verbZ: z.verbZ, st: z.st };
         });
+        const silaVolby = (hrdina, rytir, postih, st) => ({
+            heroAbs: hrdina ? cislo(rjPlan.heroAbs) : 0, heroPct: hrdina ? cislo(rjPlan.heroPct) : 0,
+            knight: !!rytir, postih: !!postih,
+            modlitebna: !!(st && st.m), katapult: !!(st && st.k), cesty: !!(st && st.c), arena: !!(st && st.a) });
         return {
             zdroje: zdroje,
             hotove: hotove,
@@ -4966,10 +5173,10 @@ if (!window.DarkElfUtils) {
             rozpocet: { zl: cislo(rjPlan.rozpocetZl), mana: cislo(rjPlan.rozpocetMana) },
             cenaDomu: (od, kolik) => window.DarkElfUtils.Growth.housePrice(od, kolik, rjData ? rjData.pocasi : 100),
 
-            sila: (u, hrdina, rytir, postih, st) => spocitejUtok(u[0], u[1], u[2], {
-                heroAbs: hrdina ? cislo(rjPlan.heroAbs) : 0, heroPct: hrdina ? cislo(rjPlan.heroPct) : 0,
-                knight: !!rytir, postih: !!postih,
-                modlitebna: !!(st && st.m), katapult: !!(st && st.k), cesty: !!(st && st.c), arena: !!(st && st.a) }),
+            sila: (u, hrdina, rytir, postih, st) => spocitejUtok(u[0], u[1], u[2], silaVolby(hrdina, rytir, postih, st)),
+
+            silaSouctu: (z, hrdina, rytir, postih, st) => window.DarkElfUtils.Utok.sila([z, 0, 0],
+                Object.assign(silaVolby(hrdina, rytir, postih, st), { utoky: [1, 1, 1] })),
             obrana: rjObranaVojska(),
 
             zombieDoPlanu: false,
@@ -5380,6 +5587,8 @@ if (!window.DarkElfUtils) {
         .rj-prazdna { border: 1px dashed #333; border-radius: 3px; color: #555; padding: 4px 6px; }
         .rj-r { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
         .rj-l { color: #999; min-width: 64px; }
+        .rj-t3 { white-space: nowrap; margin-left: 6px; }
+        .rj-uzka .rj-t3 { margin-left: 0; }
         .rj-odeslano { font-size: 10px; white-space: nowrap; }
         .rj-podrobnosti > summary { cursor: pointer; color: #ffcc00; font-weight: bold; }
         .rj-podrobnosti[open] > summary { margin-bottom: 2px; }
@@ -5684,7 +5893,7 @@ if (!window.DarkElfUtils) {
                 ${rjPrepinac('sloty.' + x + '.maxv', 'max', s.maxv, H.u, 'Verbuj v téhle zemi na doraz a přebytek nacpi do téhle větve, ať je na jejím konci co největší armáda. Když je max na víc větvích, přebytek se mezi ně rozdělí. Šetření verbu se na tu zem nevztahuje; krotí se to počtem kol do verbu.')}</div>
             <div class="rj-r rj-dopocet"><span class="rj-l"></span><span class="rj-req" data-o="${x}.req0"></span><span class="rj-req" data-o="${x}.req1"></span><span class="rj-req" data-o="${x}.req2"></span></div>
             <div class="rj-r"><span class="rj-l">síla</span><span data-o="${x}.sila"></span> <span class="rj-pad" data-o="${x}.padli"></span></div>
-            ${rjDoplnky.obrana(x)}
+            ${rjDoplnky.obrana(x, false, rjPolickoTrojek(x))}
             <div class="rj-r rj-vlevo"><span class="rj-l" title="Přesun bokem — boje se neúčastní, zítra je v ${x} celý">+ přesun</span>${rjTriVstupy('sloty.' + x + '.p', s.p, null, H.p || s.stret)}
                 ${rjPrepinac('sloty.' + x + '.stret', 'Střet!', s.stret, H.p, 'Střet! Na tu zem útočí i někdo jiný, takže se do ní nic nepošle přesunem: přesun dorazí až po vyhodnocení boje, a když zem získá soupeř, armáda zůstane jemu. Útokem posílej, ten se v nejhorším vrátí.')}</div>${odjinud}
             ${st.dny > 1 ? `<div class="rj-r"><span class="rj-l">zítra v ${x}</span><b data-o="${x}.zitra"></b></div>${rjDalTl(x)}` : ''}`}
@@ -5907,8 +6116,15 @@ ${(() => {
     }
 
     const RJ_CIL_TITUL = 'Kolik obrany má v dobyté zemi zůstat přes noc. Navrhni to bere jako podmínku: pošle tolik, aby zem padla a tahle obrana v ní zbyla, a zbytek nechá doma (s „max“ pošle všechno). Prázdné = nehlídá se.';
-    rjDoplnky.obrana = (x, bezCile) => `<div class="rj-r"><span class="rj-l" title="Obrana vojska, které v téhle zemi zůstane stát přes noc (přeživší + přesuny). Obyvatelé ani stavby se nepočítají — patří zemi, ze které útočíš. Hrdina jen tam, kde opravdu skončí.">obrana</span><b data-o="${x}.obrana"></b>${bezCile ? '' : `
-        <span class="rj-sedy">≥</span><input class="rj-n rj-pu" data-k="sloty.${x}.obr" value="${rjCil(rjPlan.sloty[x]) || ''}" placeholder="chci" title="${RJ_CIL_TITUL}"><span class="rj-req" data-o="${x}.obrReq"></span>`}</div>`;
+
+    const RJ_T3_TITUL = 'Kolik trojek má v dobyté zemi ráno stát, přesně. Navrhni rozdělí trojky na útok a přesun tak, aby jich padlo co nejmíň (s Budgetem co nejlevněji). Se zapnutým Střet! jdou všechny útokem. Ostatní útoky z téhle země pak trojky nedostanou, dokud u nich nevyplníš číslo.';
+    function rjPolickoTrojek(x) {
+        const n = rjT3(rjPlan.sloty[x]);
+        return `<span class="rj-t3" title="${RJ_T3_TITUL}"><span class="rj-sedy">trojek =</span> <input class="rj-n" data-k="sloty.${x}.t3" value="${n == null ? '' : n}"><span class="rj-req" data-o="${x}.t3Req"></span></span>`;
+    }
+
+    rjDoplnky.obrana = (x, bezCile, navic) => `<div class="rj-r"><span class="rj-l" title="Obrana vojska, které v téhle zemi zůstane stát přes noc (přeživší + přesuny). Obyvatelé ani stavby se nepočítají — patří zemi, ze které útočíš. Hrdina jen tam, kde opravdu skončí.">obrana</span><b data-o="${x}.obrana"></b>${bezCile ? '' : `
+        <span class="rj-sedy">≥</span><input class="rj-n rj-pu" data-k="sloty.${x}.obr" value="${rjCil(rjPlan.sloty[x]) || ''}" placeholder="chci" title="${RJ_CIL_TITUL}"><span class="rj-req" data-o="${x}.obrReq"></span>`}${navic || ''}</div>`;
 
     function rjHrdinaObrana() {
         const h = (rjHrdinove || []).filter(q => String(q.id) === String((rjPlan || {}).hrdina))[0];
@@ -5974,6 +6190,8 @@ ${(() => {
         if (!rjKoren) return;
         const vst = rjVstupy();
         const v = rjSpocti(rjPlan, vst), st = rjSt();
+        const T3 = rjTrojky(rjPlan, st, vst.hotove);
+        rjKoren.querySelectorAll('[data-k$=".t3"]').forEach(e => { e.placeholder = e.dataset.k.split('.')[1] in T3 ? '0' : ''; });
         const o = {};
         const nastav = (k, html) => { o[k] = html; };
         Object.keys(v.sloty).forEach(x => {
@@ -5987,6 +6205,10 @@ ${(() => {
 
             const obr = rjObranaSlotu(z);
             nastav(x + '.obrana', obr + (z.hrdina && rjHrdinaObrana() ? ' <span class="rj-sedy">s hrdinou</span>' : ''));
+
+            if (x in T3) nastav(x + '.t3Req', !z.pu ? '' : z.ok && z.zitra[2] === T3[x] ? '<span class="rj-ok-t">✓</span>'
+                : '<span class="rj-zle-t">✗ ' + (z.zitra || [0, 0, 0])[2] + '</span>');
+            else nastav(x + '.t3Req', '');
 
             const cil = rjCil(rjPlan.sloty[x]);
             if (!cil || !z.pu) nastav(x + '.obrReq', '');
@@ -6331,7 +6553,7 @@ ${(() => {
             if (t.dataset.plus) {
                 if (t.classList.contains('rj-off')) return;
                 rjPlan.sloty[t.dataset.plus].zem = String(rjZemeTady());
-                rjPlan.sloty[t.dataset.plus].pu = ''; rjPlan.sloty[t.dataset.plus].obr = '';
+                rjPlan.sloty[t.dataset.plus].pu = ''; rjPlan.sloty[t.dataset.plus].obr = ''; rjPlan.sloty[t.dataset.plus].t3 = '';
                 rjNovyCilDnes(t.dataset.plus);
                 rjUloz(); rjPostav(); return;
             }
@@ -6513,7 +6735,7 @@ ${(() => {
         if (t.dataset.k) {
             const cesta = t.dataset.k;
 
-            const hodnota = (/\.pu$/.test(cesta) || cesta === 'kol' || /\.limit$/.test(cesta)
+            const hodnota = (/\.pu$/.test(cesta) || /\.t3$/.test(cesta) || cesta === 'kol' || /\.limit$/.test(cesta)
                              || /^zdroje\.\d+\.dom\.\d$/.test(cesta))
                 ? t.value.trim() : Math.max(0, parseInt(t.value, 10) || 0);
             rjNastavCestu(cesta, hodnota);
@@ -6542,7 +6764,7 @@ ${(() => {
         }
         if (t.dataset.zem) {
             rjPlan.sloty[t.dataset.zem].zem = t.value;
-            rjPlan.sloty[t.dataset.zem].pu = ''; rjPlan.sloty[t.dataset.zem].obr = '';
+            rjPlan.sloty[t.dataset.zem].pu = ''; rjPlan.sloty[t.dataset.zem].obr = ''; rjPlan.sloty[t.dataset.zem].t3 = '';
             rjNovyCilDnes(t.dataset.zem);
             rjUloz(); rjPostav(); return;
         }
@@ -7247,7 +7469,7 @@ ${(() => {
             x = b.kroky[0];
         }
         S[x].zem = String(cil);
-        S[x].pu = S[x].obr = '';
+        S[x].pu = S[x].obr = S[x].t3 = '';
         rjNovyCilDnes(x);
         P.navrhInfo = '';
         rjUloz(); rjPostav();

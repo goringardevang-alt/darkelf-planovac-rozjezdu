@@ -114,6 +114,8 @@ skutečné číslo znáš, napiš ho do políčka **ručně**.
 7. **karta přeposílky** — kam se zítra rozdělí vojsko z dobyté země
 8. **obrana ≥** — kolik obrany má v dobyté zemi zůstat přes noc. Navrhni to bere jako
    podmínku, víc v kapitole 6. ✓ splněno, ✗ kolik chybí. Prázdné = nehlídá se
+9. **trojek =** — kolik trojek má v dobyté zemi ráno stát, přesně. Jen u dnešních útoků,
+   víc v kapitole 6. ✓ sedí, ✗ kolik jich tam bude doopravdy
 
 - **síla**: ✓ stačí / ✗ chybí, **padne**: ztráty.
 - **obrana**: obrana vojska, které v dobyté zemi zůstane přes noc (přeživší + přesuny,
@@ -189,6 +191,28 @@ druhý útok pak naráží na tvoje vojsko v ní.
   obrana chybí („(A obrana)") a kolik jednotek by to spravilo.
 - Počítá se i přesun bokem. Čekáš-li o tu zem souboj, zapni **Střet!**, pak je v obraně
   jen vojsko, které přežije útok.
+
+**Trojek = u útoku.** Napíšeš, kolik trojek má v dobyté zemi ráno stát, a Navrhni rozdělí trojky
+na útok a přesun tak, aby jich padlo co nejmíň. Málo trojek v útoku ztráty nemá a přesun
+taky ne, zbytek síly dodají jedničky a dvojky. Příklad: elfové, útok na 100, s rytířem, doma nic,
+zůstat má 10 trojek, povolené jen jedničky a trojky:
+
+| Nastavení | Útokem (1. + 3.) | Přesunem | Padne trojek |
+|---|---|---|---|
+| limit verbu 49 a víc | 39 + 3 | 7 | 0 |
+| limit verbu 40 | 24 + 9 | 3 | 2 |
+| limit verbu 25, nebo Budget zlato | 11 + 14 | — | 4 |
+| Střet!, limit verbu 50 | 31 + 12 | — | 2 |
+
+- **Budget** na zlato nebo manu vezme místo toho nejlevnější složení. **Max** doplní nejsilnější jinou
+  jednotku, trojek tím nepřibude.
+- Vyplníš-li číslo aspoň u jednoho útoku, **ostatní útoky ze stejné země** ukážou šedou **0** a trojky
+  nedostanou. Trojky, které máš doma navíc, zůstanou doma.
+- Když to nejde, útoky projdou i tak, nesedí co nejméně políček a plánovač napíše, kolik trojek tam
+  zbude a co chybí. S malým limitem to může být i **víc**, než chceš: bez trojek se útok nesloží.
+- Hlídá se jen první ráno. Když z té země zítra útočíš dál, jdou trojky do útoku s ostatními.
+- Přesunuté trojky získá soupeř, když zem dostane on. Čekáš-li souboj, zapni **Střet!**, pak jdou
+  všechny útokem.
 
 Cíle a „přeposílá" Navrhni nemění, hrdinu jen dosadí, když není nikde. Na stejné zadání
 dá vždy stejný plán.
