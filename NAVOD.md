@@ -333,5 +333,6 @@ z dobyté země). **Klik** vyplní jednotky, rytíře, hrdinu, cíl i typ akce.
   země ji přidá jako zdroj), tah z cíle = zítřejší krok téže cesty. **Pravý klik**
   na šipku útoku ho smaže i s navazujícím krokem, **Esc** zruší rozdělaný tah.
   Čísla pak dopočítá Navrhni v okně.
-- **Na telefonu** se kreslí stejně, prstem: přilož ho na tečku a táhni na neutrálku. Místo
+- **Na telefonu** s [Mobilní hrou](https://github.com/goringardevang-alt/darkelf-mobilni-hra) sedí šipky i kreslení i na mapě zvětšené
+  dvěma prsty (od verze 2.7). Kreslí se stejně, prstem: přilož ho na tečku a táhni na neutrálku. Místo
   pravého kliku **podrž prst** na šipce. Tah mimo tečky posouvá mapu jako obvykle.

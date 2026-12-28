@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Dark Elf - Plánovač rozjezdů
 // @namespace    https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu
-// @version      2.6
-// @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.52.
+// @version      2.7
+// @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.54.
 // @author       Gorin & Claude
 // @match        https://www.darkelf.cz/*
 // @match        https://www.darkelf.sk/*
@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 // ─────────────────────────────────────────────────────────────
-// Dark Elf - Plánovač rozjezdů v2.6 (s Core Utils v2.52)
+// Dark Elf - Plánovač rozjezdů v2.7 (s Core Utils v2.54)
 //
 // Sestavený soubor — needituj ho, po aktualizaci by se změny ztratily.
 // Chyba nebo nápad: https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu/issues
@@ -25,7 +25,7 @@ if (!window.DarkElfUtils) {
     'use strict';
 
     window.DarkElfUtils = {
-        VERSION: '2.52',
+        VERSION: '2.54',
 
         getLeague: function() {
             const isValid = (val) => val && val !== '0' && val.toLowerCase() !== 'default' && val !== '';
@@ -1110,7 +1110,8 @@ if (!window.DarkElfUtils) {
             if (!el) {
                 el = document.createElement('div');
                 el.id = 'de-net-indicator';
-                el.style.cssText = 'position:fixed;right:6px;bottom:6px;z-index:2147483647;'
+
+                el.style.cssText = 'position:fixed;right:6px;bottom:6px;left:auto;top:auto;width:auto;height:auto;z-index:2147483647;'
                     + 'background:rgba(20,10,0,0.92);border:1px solid #b8860b;border-radius:4px;'
                     + 'color:#ffcc44;font:bold 11px sans-serif;padding:4px 8px;pointer-events:none;'
                     + 'box-shadow:0 2px 8px rgba(0,0,0,0.6);white-space:nowrap;display:none;';
@@ -2241,10 +2242,10 @@ if (!window.DarkElfUtils) {
         function stredZeme(id) {
             const m = mapa(), land = document.getElementById('x' + id);
             if (!m || !land) return null;
-            const a = m.getBoundingClientRect(), r = land.getBoundingClientRect();
+            const a = m.getBoundingClientRect(), r = land.getBoundingClientRect(), z = +m.style.zoom || 1;
             return {
-                x: r.left - a.left - m.clientLeft + m.scrollLeft + r.width / 2,
-                y: r.top - a.top - m.clientTop + m.scrollTop + r.height / 2,
+                x: (r.left - a.left + r.width / 2) / z - m.clientLeft + m.scrollLeft,
+                y: (r.top - a.top + r.height / 2) / z - m.clientTop + m.scrollTop,
             };
         }
 
@@ -7691,8 +7692,8 @@ ${(() => {
         if (!m || !rjSipkyPocet) { rjSkryjPopisSipky(); return; }
         const r = m.getBoundingClientRect();
         if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { rjSkryjPopisSipky(); return; }
-        const x = e.clientX - r.left - m.clientLeft + m.scrollLeft, y = e.clientY - r.top - m.clientTop + m.scrollTop;
-        const s = window.DarkElfUtils.MapArrows.naBode(x, y, 8, q => !!(q.rozjezd && q.plan) || !!(q.planem && q.planem.rozjezd));
+        const { x, y, z } = rjBodMapy(e);
+        const s = window.DarkElfUtils.MapArrows.naBode(x, y, 8 / z, q => !!(q.rozjezd && q.plan) || !!(q.planem && q.planem.rozjezd));
         if (!s) { rjSkryjPopisSipky(); return; }
         if (!rjSipkyPopis) {
             rjSipkyPopis = document.createElement('section');
@@ -7742,8 +7743,8 @@ ${(() => {
     function rjBodMapy(e) {
         const m = document.getElementById('maps');
         if (!m) return null;
-        const r = m.getBoundingClientRect();
-        return { x: e.clientX - r.left - m.clientLeft + m.scrollLeft, y: e.clientY - r.top - m.clientTop + m.scrollTop,
+        const r = m.getBoundingClientRect(), z = +m.style.zoom || 1;
+        return { z, x: (e.clientX - r.left) / z - m.clientLeft + m.scrollLeft, y: (e.clientY - r.top) / z - m.clientTop + m.scrollTop,
                  uvnitr: e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom };
     }
 
@@ -7818,8 +7819,8 @@ ${(() => {
         } catch (e) { }
         const body = J.Obrysy.get(klic);
         if (!body) return null;
-        const mr = m.getBoundingClientRect(), b = bunka.getBoundingClientRect();
-        return { body: body, dx: b.left - mr.left - m.clientLeft + m.scrollLeft, dy: b.top - mr.top - m.clientTop + m.scrollTop };
+        const mr = m.getBoundingClientRect(), b = bunka.getBoundingClientRect(), z = +m.style.zoom || 1;
+        return { body: body, dx: (b.left - mr.left) / z - m.clientLeft + m.scrollLeft, dy: (b.top - mr.top) / z - m.clientTop + m.scrollTop };
     }
 
     function rjVPolygonu(body, x, y) {
@@ -8017,7 +8018,7 @@ ${(() => {
         if (!rjKreslim() || !rjKoren || !rjPlan || rjBeh) return;
         const b = rjBodMapy(e);
         if (!b || !b.uvnitr) return;
-        const s = window.DarkElfUtils.MapArrows.naBode(b.x, b.y, e.pointerType === 'touch' ? 18 : 8,
+        const s = window.DarkElfUtils.MapArrows.naBode(b.x, b.y, (e.pointerType === 'touch' ? 18 : 8) / b.z,
             q => !!(q.rozjezd && q.plan && q.typ === 4));
         if (!s || !rjPlan.sloty[s.stitek]) return;
         e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
