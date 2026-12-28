@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Dark Elf - Plánovač rozjezdů
 // @namespace    https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu
-// @version      2.3
+// @version      2.6
 // @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.52.
 // @author       Gorin & Claude
 // @match        https://www.darkelf.cz/*
@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 // ─────────────────────────────────────────────────────────────
-// Dark Elf - Plánovač rozjezdů v2.3 (s Core Utils v2.52)
+// Dark Elf - Plánovač rozjezdů v2.6 (s Core Utils v2.52)
 //
 // Sestavený soubor — needituj ho, po aktualizaci by se změny ztratily.
 // Chyba nebo nápad: https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu/issues
@@ -3228,7 +3228,7 @@ if (!window.DarkElfUtils) {
         return { vrstva: vrstva, konec: konec, rozpis: rozpis };
     }
 
-    function rjDnes(P, d, kb) {
+    function rjDnes(P, d, kb, vice) {
         const st = rjSt(P), S = P.sloty, H = d.hotove || {}, ut = rjUtoky(), ceny = d.ceny;
         const smi = kb.smi || rjSmiVerbZdroju(P.zdroje);
         const hrdina = st.den[0].filter(x => S[x] && S[x].zem && S[x].h)[0];
@@ -3246,7 +3246,7 @@ if (!window.DarkElfUtils) {
             i: i, doma: ((d.zdroje[i] || {}).doma || [0, 0, 0]).map(cislo), limit: (kb.limity || [])[i] || 0, smi: smi[i],
 
             silny: [0, 1, 2].filter(t => smi[i][t] && !(t === 2 && hlida(i))).sort((a, b) => ut[b] - ut[a])[0],
-            utoky: st.den[0].filter(x => S[x] && S[x].zem && st.zdroj(x) === i && !(H[x] && H[x].u))
+            utoky: vice ? vice.klice[i] : st.den[0].filter(x => S[x] && S[x].zem && st.zdroj(x) === i && !(H[x] && H[x].u))
         }));
         const soucet = (rec) => rec.reduce(rjSecti, [0, 0, 0]);
         const cenaZeme = (i, n) => ({ zl: n[0] * ceny[0][0] + n[1] * ceny[1][0] + n[2] * ceny[2][0] + domyZl(i, n[0] + n[1] + n[2]),
@@ -3326,6 +3326,10 @@ if (!window.DarkElfUtils) {
             const k = z.i + '|' + zvlast + '|' + odch;
             if (tabulky[k]) return tabulky[k];
             const mx = [0, 1, 2].map(t => z.doma[t] + (z.smi[t] ? z.limit : 0));
+            if (vice) {
+                return (tabulky[k] = rjTabulkaZeme(z.utoky.map(x => ({ x: x, bez: vice.zpusoby(x), zvlast: null })),
+                    mx, z.doma[0] + z.doma[1] + z.doma[2] + z.limit));
+            }
             if (z.hlida && typeof zvlast !== 'number') {
                 return (tabulky[k] = rjTabulkaZeme(z.utoky.map(x => ({ x: x, bez: zpusobyT(x, zvlast !== 'rytir', mx),
                     zvlast: zvlast === 'rytir' ? zpusobyT(x, true, mx) : zvlast === 'obrana' && rjCil(S[x]) ? zpusobyT(x, true, mx, true)
@@ -3547,6 +3551,473 @@ if (!window.DarkElfUtils) {
             Object.keys(P.sloty).forEach(x => { if (P.sloty[x].zem) R[x] = !vyslo || !!sel.zvlast[x]; });
         }
         return { kv: kv, R: R, D: D, vyslo: vyslo, strop: strop };
+    }
+
+    const rjCenaRytire = (dd) => (dd === 0 ? 1e6 : 0) + 1e4 + (dd === 1 ? 1e2 : dd === 2 ? 1 : 0);
+    const RJ_VICE_MS = 4000;
+
+    function rjUmiViceDnu(P, d, st) {
+        const S = P.sloty, cile = rjCileStruktury(P, st);
+        if (rjJenDnes(P, st) || P.maxVerb || (d.naDoraz || []).some(Boolean)) return false;
+        if (rjHlidaObranu(P, st, d.hotove).length || Object.keys(rjTrojky(P, st, d.hotove)).length) return false;
+        if (P.zdroje.some(z => z.jinam) || Object.keys(d.hotove || {}).length) return false;
+        if (st.den[0].filter(x => S[x] && S[x].zem && S[x].h).length > 1) return false;
+        const kroky = st.den[0].filter(x => S[x] && S[x].zem).map(x => [x, 0]);
+        [1, 2].forEach(dd => (cile[dd] || []).forEach(y => kroky.push([y, dd])));
+        return kroky.every(([x, dd]) => (d.puNa(x, dd) || {}).pu > 0) && rjUtoky().every(u => u > 0);
+    }
+
+    function rjViceDnu(P, d, omez) {
+        const st = rjSt(P), S = P.sloty, ut = rjUtoky(), cile = rjCileStruktury(P, st), sHrdinou = rjHrdinaKroky(P, st);
+        const soucet = (v) => v[0] * ut[0] + v[1] * ut[1] + v[2] * ut[2];
+        const plus = rjSecti, minus = rjOdecti, max2 = (a, b) => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])];
+        const min2 = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])];
+        const mensi = (a, b) => a[0] <= b[0] && a[1] <= b[1] && a[2] <= b[2];
+
+        const krok = (x, dd, bez) => {
+            const pu = d.puNa(x, dd).pu, stavby = dd ? undefined : (d.zdroje[st.zdroj(x)] || {}).st, h = sHrdinou.indexOf(x) > -1, pam = [];
+            const sila = (z) => pam[z] !== undefined ? pam[z] : (pam[z] = d.silaSouctu(z, h, !bez, !!S[x].w, stavby));
+            let nej = 1;
+            while (sila(nej) < pu) nej++;
+            return { x: x, dd: dd, nej: nej, ztraty: (v) => rjZtraty(v, sila(soucet(v)), pu) };
+        };
+        const retez = (x) => {
+            const out = [krok(x, 0)];
+            for (let dd = 1, y = st.dalsi[x]; dd < st.dny && y && (cile[dd] || []).indexOf(y) > -1; dd++, y = st.dalsi[y]) out.push(krok(y, dd));
+            return out;
+        };
+        const vsechny = st.den[0].filter(x => S[x] && S[x].zem);
+        const retezy = {}; vsechny.forEach(x => { retezy[x] = retez(x); });
+
+        const varianty = (kroky) => {
+            if (omez.rytiri == null) return [{ kroky: kroky, k: 0, r: {} }];
+            const bez = kroky.map(q => krok(q.x, q.dd, true)), out = [];
+            for (let m = 0; m < 1 << kroky.length; m++) {
+                const v = { kroky: kroky.map((q, i) => m >> i & 1 ? q : bez[i]), k: 0, r: {} };
+                kroky.forEach((q, i) => { v.r[q.x] = !!(m >> i & 1); if (m >> i & 1) v.k += rjCenaRytire(q.dd); });
+                if (v.k <= omez.rytiri) out.push(v);
+            }
+            return out.sort((a, b) => a.k - b.k);
+        };
+
+        const skupina = {}, klice = P.zdroje.map(() => []);
+        P.zdroje.forEach((zz, i) => {
+            const moje = vsechny.filter(x => st.zdroj(x) === i);
+            const cileP = moje.filter(x => retezy[x].length === 3 && !rjStret(P, retezy[x][1].x));
+            const podle = {};
+            moje.filter(x => st.dny === 3 && S[x].dal === 'presun').forEach(x => {
+                const kam = cileP.filter(c => rjDojde(rjJdeZKroku(P, x, retezy[c][1].x, d.jde)));
+
+                const k = rjStret(P, x) + kam.join();
+                if (kam.length) (podle[k] = podle[k] || { z: [], kam: kam, stret: rjStret(P, x) }).z.push(x);
+            });
+
+            const nej = Object.values(podle).sort((a, b) => b.kam.length - a.kam.length || b.z.length - a.z.length)[0];
+            const ve = nej ? nej.z.concat(nej.kam) : [];
+            if (nej) { skupina[nej.z[0] + '+'] = nej; klice[i].push(nej.z[0] + '+'); }
+            moje.forEach(x => { if (ve.indexOf(x) < 0) klice[i].push(x); });
+        });
+
+        const vPreposilce = {};
+        Object.values(skupina).forEach(g => g.z.forEach(x => { vPreposilce[x] = true; }));
+        const KS = [1, 1, 1], skutecne = {};
+        const odhad = (x, c, mx) => skutecne[x] && skutecne[x].has(c) ? skutecne[x].get(c) : vPreposilce[x] ? 0 : Math.max.apply(null, retezy[x].map(k => k.nej))
+            * Math.min.apply(null, [0, 1, 2].map(q => mx[q] > 0 ? c[q] / ut[q] : Infinity));
+        const krat = (c, v) => c[0] * v[0] + c[1] * v[1] + c[2] * v[2];
+        const stropy = (x) => {
+            const i = st.zdroj(x), jinde = (c, kde) => kde.reduce((s, y) => y === x ? s : s + odhad(y, c, omez.mx[st.zdroj(y)]), 0);
+            return [{ c: KS, max: omez.limit[i] + krat(KS, omez.doma[i]) - jinde(KS, vsechny.filter(y => st.zdroj(y) === i)) }]
+                .concat(omez.miry.map(m => ({ c: m.c, max: m.max + omez.doma.reduce((s, v) => s + krat(m.c, v), 0) - jinde(m.c, vsechny) })));
+        };
+        const zapamatuj = (x, vojska) => {
+            skutecne[x] = new Map([KS].concat(omez.miry.map(m => m.c)).map(c => [c, vojska.reduce((m, v) => Math.min(m, krat(c, v)), Infinity)]));
+        };
+
+        const nejvicA = (M, S0) => {
+            const pam = new Int32Array((M[1] + 1) * (M[2] + 1)).fill(-2);
+            return (b, c) => {
+                if (b > M[1] || c > M[2]) return -1;
+                const k = c * (M[1] + 1) + b;
+                if (pam[k] !== -2) return pam[k];
+                let a = M[0];
+                S0.forEach(q => { const z = q.max - q.c[1] * b - q.c[2] * c + 1e-6; a = z < 0 ? -1 : q.c[0] > 0 ? Math.min(a, Math.floor(z / q.c[0])) : a; });
+                return (pam[k] = a);
+            };
+        };
+        const zacatek = performance.now();
+        const hlidej = () => { if (performance.now() - zacatek > RJ_VICE_MS) throw RJ_VICE_MS; };
+
+        const meze = (kroky, mx) => [0, 1, 2].map(t => {
+            for (let n = 1; n < mx[t]; n++) {
+                let v = [0, 0, 0]; v[t] = n;
+                if (kroky.every(k => { if (soucet(v) < k.nej) return false; v = minus(v, k.ztraty(v)); return true; })) return n;
+            }
+            return mx[t];
+        });
+
+        const beze = (k, mx) => [0, 1, 2].map(t => {
+            for (let n = 1; n < mx[t]; n++) { const v = [0, 0, 0]; v[t] = n; if (soucet(v) >= k.nej && !k.ztraty(v)[t]) return n; }
+            return mx[t];
+        });
+        const projdi = function* (M, A, f, od) {
+            const o = od || [0, 0, 0];
+            for (let c = o[2]; c <= M[2]; c++) { for (let b = o[1]; b <= M[1]; b++) for (let a = o[0], n = A(b, c); a <= n; a++) f(a, b, c); hlidej(); yield; }
+        };
+
+        const utoky = function* (k, M, A, od) {
+            const podle = new Map();
+            let pred = '';
+            yield* projdi(M, A, (a, b, c) => {
+                if (a === (od ? od[0] : 0)) pred = '';
+                const u = [a, b, c];
+                if (soucet(u) < k.nej) return;
+                const l = k.ztraty(u), kl = l.join();
+                if (kl === pred) return;
+                pred = kl;
+                const m = podle.get(kl) || podle.set(kl, []).get(kl);
+                if (!m.some(o => mensi(o.u, u))) m.push({ u: u, l: l });
+            }, od);
+            const vse = [].concat.apply([], Array.from(podle.values())).sort((p, q) => (p.u[0] + p.u[1] + p.u[2] + p.l[0] + p.l[1] + p.l[2]) - (q.u[0] + q.u[1] + q.u[2] + q.l[0] + q.l[1] + q.l[2]));
+            const out = [];
+            for (let i = 0; i < vse.length; i++) {
+                const o = vse[i];
+                if (!out.some(p => mensi(p.u, o.u) && mensi(p.l, o.l))) out.push(o);
+                if (i % 200 === 199) { hlidej(); yield; }
+            }
+            return out;
+        };
+
+        const tabulka = () => {
+            const m = new Map();
+            return {
+                dej: (v, jak, k) => { const q = (k * 512 + v[1]) * 512 + v[2], o = m.get(q); if (!o || v[0] < o.v[0]) m.set(q, { v: v, jak: jak, k: k }); },
+                konec: () => {
+                    const out = [];
+                    Array.from(m.values()).sort((p, q) => p.k - q.k || (p.v[1] + p.v[2]) - (q.v[1] + q.v[2]) || p.v[0] - q.v[0])
+                        .forEach(o => { if (!out.some(p => mensi(p.v, o.v))) out.push(o); });
+                    return out;
+                }
+            };
+        };
+
+        const jeden = function* (x, mx) {
+            const T = tabulka();
+            for (const q of varianty(retezy[x])) yield* jedenS(x, mx, q, T);
+            return T.konec();
+        };
+        const jedenS = function* (x, mx, varianta, T) {
+            const kroky = varianta.kroky, k0 = varianta.k, r = varianta.r, M = meze(kroky, mx), nejA = nejvicA(M, stropy(x));
+            const zitra = (v) => {
+                for (let i = 1; i < kroky.length; i++) { if (soucet(v) < kroky[i].nej) return false; v = minus(v, kroky[i].ztraty(v)); }
+                return true;
+            };
+            if (rjStret(P, x)) {
+                yield* projdi(M, nejA, (a, b, c) => { const v = [a, b, c]; if (soucet(v) >= kroky[0].nej && zitra(minus(v, kroky[0].ztraty(v)))) T.dej(v, { u: v, r: r }, k0); });
+                return;
+            }
+
+            const A = M[0] + 1, B = M[1] + 1, dal = new Int16Array(A * B * (M[2] + 1)).fill(-1);
+            for (let c = 0; c <= M[2]; c++) {
+                for (let b = 0; b <= M[1]; b++) for (let a = nejA(b, c), n = -1; a >= 0; a--) {
+                    if (zitra([a, b, c])) n = a;
+                    dal[(c * B + b) * A + a] = n;
+                }
+                hlidej(); yield;
+            }
+            const dnes = yield* utoky(kroky[0], M, nejA);
+            for (const o of dnes) {
+                const z = minus(o.u, o.l);
+                for (let c = z[2]; c + o.l[2] <= M[2]; c++) for (let b = z[1]; b + o.l[1] <= M[1]; b++) {
+                    const a = dal[(c * B + b) * A + z[0]];
+                    if (a >= 0 && a + o.l[0] <= nejA(b + o.l[1], c + o.l[2])) T.dej([a + o.l[0], b + o.l[1], c + o.l[2]], { u: o.u, r: r }, k0);
+                }
+                hlidej(); yield;
+            }
+        };
+
+        const spolu = function* (sk, mx) {
+
+            const stropSk = () => stropy(sk.z[0]).map(q => ({ c: q.c, max: q.max + sk.kam.reduce((s, x) => s + odhad(x, q.c, mx), 0) }));
+            let D = [{ u: {}, po: {}, r: {}, k: 0, l: [0, 0, 0], z: [0, 0, 0] }];
+            for (const x of sk.z) {
+              const nove = [];
+              for (const q of varianty([retezy[x][0]])) {
+                const k0 = q.kroky[0], Mx = beze(k0, mx);
+                let moje;
+                if (!sk.stret) moje = yield* utoky(k0, Mx, nejvicA(Mx, stropSk()));
+                else {
+                    const podle = new Map();
+                    yield* projdi(mx, nejvicA(mx, stropSk()), (a, b, c) => {
+                        const u = [a, b, c];
+                        if (soucet(u) < k0.nej) return;
+                        const l = k0.ztraty(u), k = minus(u, l).join(), o = podle.get(k);
+                        if (!o || mensi(u, o.u)) podle.set(k, { u: u, l: l });
+                    });
+                    moje = Array.from(podle.values());
+                }
+                D.forEach(p => moje.forEach(o => {
+                    const u = Object.assign({}, p.u), po = Object.assign({}, p.po), zbyde = minus(o.u, o.l);
+                    u[x] = o.u; po[x] = zbyde;
+                    nove.push({ u: u, po: po, r: Object.assign({}, p.r, q.r), k: p.k + q.k, l: plus(p.l, o.l), z: plus(p.z, zbyde) });
+                }));
+                hlidej(); yield;
+              }
+              const horsi = (p, o) => p.k <= o.k && mensi(p.l, o.l) && mensi(p.z, o.z);
+              D = sk.stret ? nove : nove.filter((o, i) => !nove.some((p, j) => j !== i && horsi(p, o) && (j < i || !horsi(o, p))));
+              hlidej(); yield;
+            }
+            const strop = D.reduce((m, o) => max2(m, o.z), [0, 0, 0]);
+            const orez = function* (pole) {
+                const out = [];
+
+                const lepsi = sk.stret ? (p, o) => p.k <= o.k && mensi(p.w, o.w) && mensi(p.v, o.v) : (p, o) => p.k <= o.k && mensi(p.s, o.s) && mensi(o.w, p.w);
+                if (sk.stret) pole.forEach(o => { o.v = minus(o.s, o.w); });
+                pole.sort((p, q) => (p.s[0] + p.s[1] + p.s[2]) - (q.s[0] + q.s[1] + q.s[2]) || p.k - q.k || (q.w[0] + q.w[1] + q.w[2]) - (p.w[0] + p.w[1] + p.w[2]));
+                for (let i = 0; i < pole.length; i++) {
+                    if (!out.some(p => lepsi(p, pole[i]))) out.push(pole[i]);
+                    if (i % 200 === 199) { hlidej(); yield; }
+                }
+                return out;
+            };
+            zapamatuj(sk.z[0], D.map(o => o.l));
+            const volby = {};
+            for (const x of sk.kam) {
+              volby[x] = [];
+              for (const varianta of varianty(retezy[x])) {
+                const kroky = varianta.kroky, k0 = varianta.k, M = meze(kroky, mx), nej = new Map(), nejA = nejvicA(M, stropy(x));
+
+                const nejS = nejvicA(min2(mx, plus(M, strop)), stropy(x));
+                const dej = (s, w, jak) => {
+                    if (s[0] > nejS(s[1], s[2]) || !mensi(s, mx) || (sk.stret && !mensi(w, strop))) return;
+                    const q = min2(w, strop), k = (((s[1] * 512 + s[2]) * 512 + q[0]) * 512 + q[1]) * 512 + q[2], o = nej.get(k);
+                    if (!o || s[0] < o.s[0]) nej.set(k, { s: s, w: q, k: k0, c: [jak] });
+                };
+
+                const cil = [];
+                for (let c = 0; c <= M[2]; c++) for (let b = 0; b <= M[1]; b++) {
+                    const a = Math.max(0, Math.ceil((kroky[2].nej - b * ut[1] - c * ut[2]) / ut[0]));
+                    if (a <= nejA(b, c)) cil.push([a, b, c]);
+                    if (a === 0) break;
+                }
+
+                const zitra = (X, ls) => {
+                    if (soucet(X) < kroky[1].nej) return;
+                    const po = minus(X, kroky[1].ztraty(X)), uz = new Set();
+                    cil.forEach(f => {
+                        const w = [Math.max(0, f[0] - po[0]), Math.max(0, f[1] - po[1]), Math.max(0, f[2] - po[2])], k = (w[0] * 512 + w[1]) * 512 + w[2];
+                        if (uz.has(k)) return;
+                        uz.add(k);
+                        ls.forEach(o => { const v = plus(X, o.l); dej(plus(v, w), w, { x: x, u: o.u, v: v, w: w, r: varianta.r }); });
+                    });
+                };
+                if (rjStret(P, x)) yield* projdi(M, nejA, (a, b, c) => { const v = [a, b, c]; if (soucet(v) >= kroky[0].nej) { const l = kroky[0].ztraty(v); zitra(minus(v, l), [{ u: v, l: l }]); } });
+                else {
+
+                    const den1 = new Map(), dnes = yield* utoky(kroky[0], M, nejA), vojska = new Map();
+                    for (const o of dnes) {
+                        const z = minus(o.u, o.l), kz = z.join();
+                        if (!den1.has(kz)) {
+                            let moje = [];
+                            if (sk.stret) yield* projdi(M, nejA, (a, b, c) => { if (soucet([a, b, c]) >= kroky[1].nej) moje.push({ u: [a, b, c] }); }, z);
+                            else moje = yield* utoky(kroky[1], M, nejA, z);
+                            den1.set(kz, moje);
+                        }
+                        den1.get(kz).forEach(q => {
+                            const X = q.u;
+                            if (X[0] + o.l[0] > nejA(X[1] + o.l[1], X[2] + o.l[2])) return;
+                            const k = (X[0] * 512 + X[1]) * 512 + X[2], m = vojska.get(k) || vojska.set(k, { X: X, ls: [] }).get(k);
+                            if (m.ls.some(p => mensi(p.l, o.l))) return;
+                            m.ls = m.ls.filter(p => !mensi(o.l, p.l)); m.ls.push(o);
+                        });
+                        hlidej(); yield;
+                    }
+                    let i = 0;
+                    for (const m of vojska.values()) { zitra(m.X, m.ls); if (++i % 50 === 0) { hlidej(); yield; } }
+                }
+                const sam = tabulka();
+                yield* jedenS(x, mx, varianta, sam);
+                sam.konec().forEach(o => dej(o.v, [0, 0, 0], { x: x, u: o.jak.u, v: o.v, w: [0, 0, 0], r: varianta.r }));
+                nej.forEach(o => volby[x].push(o));
+                hlidej(); yield;
+              }
+                if (!volby[x].length) return [];
+                zapamatuj(x, volby[x].map(o => o.s));
+                hlidej(); yield;
+            }
+
+            const meziSk = stropSk();
+            const vejde = (v, zbyva) => meziSk.every(q => krat(q.c, v) + zbyva.reduce((s, x) => s + odhad(x, q.c, mx), 0) <= q.max + 1e-6);
+            let spojene = [{ s: [0, 0, 0], w: [0, 0, 0], k: 0, c: [] }];
+            for (let j = 0; j < sk.kam.length; j++) {
+                const ostatni = sk.kam.filter((x, q) => q !== j), dal = sk.kam.slice(j + 1), nove = new Map();
+                const moje = yield* orez(volby[sk.kam[j]].filter(o => vejde(o.s, ostatni)));
+                for (let i = 0; i < spojene.length; i++) {
+                    const p = spojene[i];
+                    moje.forEach(o => {
+                        const s = plus(p.s, o.s), w0 = plus(p.w, o.w), cena = p.k + o.k;
+                        if (cena > strR || !mensi(s, mx) || (sk.stret && !mensi(w0, strop)) || !vejde(s, dal)) return;
+                        const w = min2(w0, strop), k1 = (((s[1] * 512 + s[2]) * 512 + w[0]) * 512 + w[1]) * 512 + w[2];
+                        const k = cena ? k1 + '|' + cena : k1, q = nove.get(k);
+                        if (!q || s[0] < q.s[0]) nove.set(k, { s: s, w: w, k: cena, c: p.c.concat(o.c) });
+                    });
+                    if (i % 8 === 7) { hlidej(); yield; }
+                }
+                spojene = yield* orez(Array.from(nove.values()));
+            }
+            const T = tabulka();
+            spojene.forEach(o => D.forEach(q => {
+                if (o.k + q.k > strR || (sk.stret && !mensi(o.w, q.z))) return;
+                const v = plus(plus(o.s, q.l), rjNezaporne(minus(q.z, o.w)));
+                if (mensi(v, mx) && vejde(v, [])) T.dej(v, { retezy: o.c, D: q }, o.k + q.k);
+            }));
+            return T.konec();
+        };
+
+        const vyberRytiru = function* (cil, strop, cena, smi) {
+            const j0 = { ks: 0, zl: 1, mana: 2 }[cil], poradi = [j0, 1, 0, 2].filter((j, i, a) => a.indexOf(j) === i);
+            const mez = [Infinity, (strop || {}).zl || Infinity, (strop || {}).mana || Infinity], hlidat = [0, 1, 2].filter(j => j === j0 || mez[j] < Infinity);
+            const driv = (a, b) => a.k - b.k || poradi.reduce((r, j) => r || a.m[j] - b.m[j], 0);
+            let celkem = [{ k: 0, m: [0, 0, 0], rec: [], volba: {} }];
+            for (let i = 0; i < klice.length; i++) {
+                const doma = omez.doma[i], verb = (v) => [0, 1, 2].map(q => Math.max(0, v[q] - doma[q]));
+                const jde = (v) => { const q = verb(v); return q[0] + q[1] + q[2] <= omez.limit[i] && q.every((m, j) => !m || smi[i][j]); };
+                let zem = [{ v: [0, 0, 0], k: 0, volba: null }];
+                for (const kl of klice[i]) {
+                    const nove = new Map();
+                    for (const p of zem) {
+                        pamet[kl].forEach(o => {
+                            const v = plus(p.v, o.v), k = p.k + o.k;
+                            if (k > strR || !jde(v)) return;
+                            const kk = (k * 512 + v[1]) * 512 + v[2], q = nove.get(kk);
+                            if (!q || v[0] < q.v[0]) nove.set(kk, { v: v, k: k, volba: { kl: kl, o: o, pred: p.volba } });
+                        });
+                        hlidej(); yield;
+                    }
+                    const pole = Array.from(nove.values()).sort((p, q) => p.k - q.k || (p.v[0] + p.v[1] + p.v[2]) - (q.v[0] + q.v[1] + q.v[2]));
+                    zem = [];
+                    for (let a = 0; a < pole.length; a++) {
+                        if (!zem.some(p => mensi(p.v, pole[a].v))) zem.push(pole[a]);
+                        if (a % 200 === 199) { hlidej(); yield; }
+                    }
+                }
+                const spojene = [], moje = zem.map(q => {
+                    const rec = klice.map((x, j) => j === i ? verb(q.v) : [0, 0, 0]), c = cena(rec), r = rec[i];
+                    return { k: q.k, m: [r[0] + r[1] + r[2], c.zl, c.mana], rec: r, volba: q.volba };
+                });
+                celkem.forEach(p => moje.forEach(q => {
+                    const m = [0, 1, 2].map(j => p.m[j] + q.m[j]), k = p.k + q.k;
+                    if (k > strR || m.some((x, j) => x > mez[j])) return;
+                    const volba = Object.assign({}, p.volba);
+                    for (let x = q.volba; x; x = x.pred) volba[x.kl] = x.o;
+                    spojene.push({ k: k, m: m, rec: p.rec.concat([q.rec]), volba: volba });
+                }));
+                celkem = [];
+                spojene.sort(driv).forEach(q => { if (!celkem.some(p => hlidat.every(j => p.m[j] <= q.m[j]))) celkem.push(q); });
+                hlidej(); yield;
+            }
+            return celkem[0] || null;
+        };
+
+        const strR = omez.rytiri == null ? 0 : omez.rytiri;
+        const pamet = {};
+        return {
+            klice: klice,
+            vyberRytiru: vyberRytiru,
+
+            priprav: function* () {
+                for (let i = 0; i < klice.length; i++) for (const k of klice[i]) {
+                    pamet[k] = skupina[k] ? yield* spolu(skupina[k], omez.mx[i]) : yield* jeden(k, omez.mx[i]);
+                    if (!pamet[k].length) return false;
+                    if (skupina[k]) skupina[k].z.concat(skupina[k].kam).forEach((x, j) => { if (j) skutecne[x] = new Map([KS].concat(omez.miry.map(m => m.c)).map(c => [c, 0])); });
+                    zapamatuj(skupina[k] ? skupina[k].z[0] : k, pamet[k].map(o => o.v));
+                    yield;
+                }
+                return true;
+            },
+            zpusoby: (k) => pamet[k].map(o => o.v),
+
+            zapis: (volba) => {
+                const nuly = () => [0, 0, 0];
+                P.rozdel = {};
+                const utoci = vsechny.concat(cile[1] || [], cile[2] || []), R = {};
+                utoci.forEach(x => { S[x].r = true; });
+                const rytir = (r) => Object.keys(r || {}).forEach(x => { S[x].r = r[x]; });
+                vsechny.forEach(x => { S[x].pj = P.zdroje.map(nuly); });
+                const dej = (x, v, u) => { S[x].u = u.slice(); S[x].p = minus(v, u); };
+                Object.keys(volba).forEach(k => {
+
+                    const o = volba[k].jak ? volba[k] : pamet[k].filter(q => q.v.join() === volba[k].join())[0];
+                    if (!skupina[k]) { dej(k, o.v, o.jak.u); rytir(o.jak.r); return; }
+                    const D = o.jak.D, w = o.jak.retezy.map(r => r.w.slice());
+                    rytir(D.r);
+                    o.jak.retezy.forEach(r => { dej(r.x, r.v, r.u); rytir(r.r); });
+
+                    const volno = {}, z = skupina[k].z;
+                    z.forEach(x => { dej(x, D.u[x], D.u[x]); volno[x] = D.po[x].slice(); P.rozdel[x] = {}; });
+                    const chybi = rjNezaporne(minus(w.reduce(plus, [0, 0, 0]), z.reduce((s, x) => plus(s, volno[x]), [0, 0, 0])));
+                    S[z[0]].p = chybi; volno[z[0]] = plus(volno[z[0]], chybi);
+                    o.jak.retezy.forEach((r, i) => z.forEach(x => {
+                        const n = min2(w[i], volno[x]);
+                        volno[x] = minus(volno[x], n); w[i] = minus(w[i], n);
+                        P.rozdel[x][retezy[r.x][1].x] = n;
+                    }));
+                });
+                utoci.forEach(x => { R[x] = S[x].r; });
+                return R;
+            }
+        };
+    }
+
+    function* rjPresneViceDnu(P, d, vz, co, dosud) {
+        const st = rjSt(P), S = P.sloty;
+        if (!rjUmiViceDnu(P, d, st)) return null;
+        const kb = rjKolikVerbovat(rjBezRozpoctu(d), vz);
+        if (kb.limit == null) return null;
+        const strop = rjStropRozpoctu(d), ceny = d.ceny, miry = [], cenik = (q) => ceny.map(c => c[q]);
+        if (strop && strop.zl < Infinity) miry.push({ c: cenik(0), max: strop.zl });
+        if (strop && strop.mana < Infinity) miry.push({ c: cenik(1), max: strop.mana });
+        const sRytirem = Object.keys(dosud.v.sloty).filter(x => dosud.v.sloty[x].pu && S[x].r);
+        const rytiri = !P.omezRytire ? null : dosud.v.chyby.length ? Infinity : sRytirem.reduce((a, x) => a + rjCenaRytire(st.denKroku[x] || 0), 0);
+        if (!dosud.v.chyby.length && !P.omezRytire) {
+            const w = dosud.v.verb, v = w.verb;
+            miry.push(co ? { c: cenik(co === 'zl' ? 0 : 1), max: co === 'zl' ? w.zlato + w.domyZlato : w.mana } : { c: [1, 1, 1], max: v[0] + v[1] + v[2] });
+        }
+        const zeme = P.zdroje.map((z, i) => ({ doma: ((d.zdroje[i] || {}).doma || [0, 0, 0]).map(cislo), limit: (kb.limity || [])[i] || 0, smi: kb.smi[i] }));
+        const vice = rjViceDnu(P, d, { mx: zeme.map(z => [0, 1, 2].map(t => z.doma[t] + (z.smi[t] ? z.limit : 0))),
+            doma: zeme.map(z => z.doma), limit: zeme.map(z => z.limit), miry: miry, rytiri: rytiri });
+        try { if (!(yield* vice.priprav())) return null; } catch (e) { if (e === RJ_VICE_MS) return null; throw e; }
+        const D = rjDnes(P, d, kb, vice);
+        let sel;
+        if (P.omezRytire) {
+            try { sel = yield* vice.vyberRytiru(co || 'ks', strop, D.cena, zeme.map(z => z.smi)); } catch (e) { if (e === RJ_VICE_MS) return null; throw e; }
+        } else sel = yield* D.vyber(co || 'ks', strop, null, null);
+        if (!sel) return null;
+        const R = vice.zapis(sel.volba || sel.utoky);
+
+        const projde = () => !rjSpocti(P, d).chyby.length;
+        if (!projde()) return null;
+        D.zeme.forEach((z, i) => {
+            const moje = st.den[0].filter(x => S[x] && S[x].zem && st.zdroj(x) === i);
+            if (!moje.length) return;
+            const kose = moje.filter(x => !rjStret(P, x)).map(x => S[x].p).concat(moje.map(x => S[x].u));
+
+            const pouzito = moje.reduce((s, x) => rjSecti(s, rjSecti(S[x].u, S[x].p)), [0, 0, 0]);
+            const zbyva = rjNezaporne(rjOdecti(rjSecti(z.doma, sel.rec[i]), pouzito));
+            for (let t = 0; t < 3; t++) while (zbyva[t] > 0) {
+                const kam = kose.filter(a => { a[t] += zbyva[t]; const ok = projde(); a[t] -= zbyva[t]; return ok; })[0];
+                const n = kam ? zbyva[t] : 1, a = kam || kose.filter(q => { q[t]++; const ok = projde(); q[t]--; return ok; })[0];
+                if (!a) break;
+                a[t] += n; zbyva[t] -= n;
+            }
+        });
+        const v = D.soucet(sel.rec), kx = rjKolikVerbovat(d, vz);
+        const kv = Object.assign({}, kx, { v: v, rozdeleni: sel.rec, max: null });
+        if (co) {
+            const domy = kb.domyCena ? kb.domyCena(sel.rec) : 0;
+            if (co === 'zl' && kb.domyCena) { kv.domyZl = kb.domyCena; kv.domyStrop = () => domy; }
+            kv.uspora = co;
+        } else if (v.some((n, t) => n < kx.v[t])) kv.max = kx.v;
+        return { kv: kv, v: yield* rjHledej(P, d, kv, P.omezRytire ? R : null), R: P.omezRytire ? R : null };
     }
 
     function* rjHledej(P, d, kv, pevneR, rychle, budget) {
@@ -4501,7 +4972,17 @@ if (!window.DarkElfUtils) {
             if (kv.limit != null && !P.maxVerb && !kv.nevyslo) kv = yield* rjNejmensiVerb(P, d, kv, R);
         }
         v = yield* rjHledej(P, d, kv, R);
-        return { d: d, kv: kv, v: v, kolZ: kolZ, R: R };
+        const r = { d: d, kv: kv, v: v, kolZ: kolZ, R: R };
+
+        const snimek = () => JSON.stringify({ sloty: P.sloty, rozdel: P.rozdel }), st = rjSt(P);
+        const obnov = (s) => { const o = JSON.parse(s); P.sloty = o.sloty; P.rozdel = o.rozdel; };
+        const stare = snimek(), p = yield* rjPresneViceDnu(P, d, vz, co, r);
+        if (p) {
+            const q = { d: d, kv: p.kv, v: p.v, kolZ: kolZ, R: p.R };
+            if (rjLexMensi(rjSkoreNavrhu(P, st, q), (() => { const s = snimek(); obnov(stare); const z = rjSkoreNavrhu(P, st, r); obnov(s); return z; })())) return q;
+        }
+        obnov(stare);
+        return r;
     }
 
     const rjLexMensi = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i]; return false; };
@@ -6889,6 +7370,45 @@ ${(() => {
         doc.addEventListener('mouseup', konec, true);
     }
 
+    function rjPrstemJakoMys(kde, najdi, zrus) {
+        kde.addEventListener('touchstart', (e) => {
+            if (e.touches.length !== 1) return;
+            const start = e.touches[0], prvek = najdi(e, start);
+            if (!prvek) return;
+            e.preventDefault();
+            const cil = (e.composedPath && e.composedPath()[0]) || e.target;
+            const doc = prvek.ownerDocument, okno = doc.defaultView;
+            const posli = (typ, komu, b) => komu.dispatchEvent(new okno.MouseEvent(typ, {
+                clientX: b.clientX, clientY: b.clientY, button: 0, buttons: typ === 'mouseup' ? 0 : 1,
+                bubbles: true, cancelable: true, composed: true, view: okno }));
+            let posledni = start, hnul = false;
+            const pohyb = (ev) => {
+                if (ev.touches.length !== 1) { konec(ev, true); return; }
+                ev.preventDefault();
+                posledni = ev.touches[0];
+                if (Math.hypot(posledni.clientX - start.clientX, posledni.clientY - start.clientY) > 8) hnul = true;
+                if (hnul) posli('mousemove', doc, posledni);
+            };
+            const konec = (ev, preruseno) => {
+                cil.removeEventListener('touchmove', pohyb);
+                cil.removeEventListener('touchend', pusteni);
+                cil.removeEventListener('touchcancel', preruseni);
+                if (ev.cancelable) ev.preventDefault();
+                if (preruseno && zrus) zrus();
+                posli('mouseup', doc, posledni);
+                rjSkryjPopisSipky();
+
+                if (!hnul && !preruseno && cil !== prvek && cil.click) setTimeout(() => cil.click(), 10);
+            };
+            const pusteni = (ev) => konec(ev, false), preruseni = (ev) => konec(ev, true);
+
+            cil.addEventListener('touchmove', pohyb, { passive: false });
+            cil.addEventListener('touchend', pusteni, { passive: false });
+            cil.addEventListener('touchcancel', preruseni);
+            posli('mousedown', prvek, start);
+        }, { capture: true, passive: false });
+    }
+
     function rjOkrajOkna(e) {
         const okno = rjOkno;
         if (!okno || rjSbaleno() || rjZaklad() === 'male') return null;
@@ -7002,6 +7522,10 @@ ${(() => {
         if (poz) rjUmisti(poz.left, poz.top);
         koren.addEventListener('click', rjObsluha);
         koren.addEventListener('mousedown', rjTahni);
+        rjPrstemJakoMys(koren, (e) => {
+            const t = e.target;
+            return t && t.closest && t.closest('.rj-hlavicka') && !t.closest('.rj-btn, select, input, label') ? t : null;
+        });
         okno.addEventListener('mousedown', rjSirkaTahni);
         okno.addEventListener('mousemove', rjSirkaKurzor);
         koren.addEventListener('input', rjObsluha);
@@ -7138,6 +7662,7 @@ ${(() => {
         });
         rjSipkyHlidac.observe(m, { childList: true });
         document.addEventListener('mousedown', rjTahZacni, true);
+        rjPrstemJakoMys(document, rjTeckaPodPrstem, rjTahZrus);
         document.addEventListener('contextmenu', rjKresliPravy, true);
         document.addEventListener('mousemove', rjMysNadSipkou, { capture: true, passive: true });
         document.documentElement.addEventListener('mouseleave', rjSkryjPopisSipky);
@@ -7304,6 +7829,19 @@ ${(() => {
             if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) uvnitr = !uvnitr;
         }
         return uvnitr;
+    }
+
+    function rjTeckaPodPrstem(e, bod) {
+        if (!rjKreslim() || !rjKresliVrstva || !rjKresliVrstva.parentNode || rjBeh) return null;
+        const m = document.getElementById('maps');
+        if (!m || !m.contains(e.target)) return null;
+        let nej = null, d = 26;
+        rjKresliVrstva.querySelectorAll('[data-rj-tecka]').forEach(t => {
+            const r = t.getBoundingClientRect();
+            const v = Math.hypot(r.left + r.width / 2 - bod.clientX, r.top + r.height / 2 - bod.clientY);
+            if (v <= d) { d = v; nej = t; }
+        });
+        return nej;
     }
 
     function rjTahZacni(e) {
@@ -7479,7 +8017,8 @@ ${(() => {
         if (!rjKreslim() || !rjKoren || !rjPlan || rjBeh) return;
         const b = rjBodMapy(e);
         if (!b || !b.uvnitr) return;
-        const s = window.DarkElfUtils.MapArrows.naBode(b.x, b.y, 8, q => !!(q.rozjezd && q.plan && q.typ === 4));
+        const s = window.DarkElfUtils.MapArrows.naBode(b.x, b.y, e.pointerType === 'touch' ? 18 : 8,
+            q => !!(q.rozjezd && q.plan && q.typ === 4));
         if (!s || !rjPlan.sloty[s.stitek]) return;
         e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
         rjSmazSlot(s.stitek);

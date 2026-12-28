@@ -21,7 +21,7 @@ a ztrátami.
   nechá doma,
 - **trojek =** u útoku: napíšeš, kolik trojek má v dobyté zemi zůstat, a Navrhni složí útok a přesun
   tak, aby jich padlo co nejmíň,
-- plány jen na dnešek počítá přesně, počítání běží na pozadí a jde kdykoli **zastavit**,
+- nejmenší verb počítá přesně, na dnešek i na dva a tři dny (výjimky jsou v návodu), počítání běží na pozadí a jde kdykoli **zastavit**,
 - u každé zdrojové země zvlášť, co v ní smí vzniknout (dvojky chtějí Cech války, trojky Cech magie),
 - hlídá, kam se vojsko vůbec dostane: sousedi a přes volný průchod; kde průchod chybí, napíše,
   přes kterou zem si ho domluvit,
@@ -36,7 +36,7 @@ a ztrátami.
 - **plán na mapě**: při otevřeném okně kreslí útoky a přesuny plánu jako šipky (po Navrhni
   se sílou), odeslané útoky z plánu označí ✓/✗,
 - **⤳ kreslit**: plán se dá naklikat přímo na mapě, tažením ze své země na sousední
-  neutrálku (pravý klik na šipku krok smaže),
+  neutrálku (pravý klik na šipku krok smaže); na telefonu prstem, krok smaže podržení šipky,
 - na stránce **Vojsko** jedním klikem vyplní útok podle plánu (odeslat musíš sám),
 - ukazuje, které útoky z plánu už letí (✓), a odeslané kroky zamkne (🔒),
 - export plánu do textu (třeba pro Discord) a **kostra** plánu na jeden řádek, kterou

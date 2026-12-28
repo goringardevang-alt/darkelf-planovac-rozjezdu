@@ -11,7 +11,7 @@
 stránce, pod údaji o zemi, klikni na **Rozjezd ⇶**. Jinde tlačítko není. Okno se otevře
 nad mapou (mapa musí být otevřená) a zůstane tam, i když vlevo klikáš na další země.
 
-- **Posunout:** chyť lištu s názvem. Okno jde vystrčit i za okraj, vidět zůstane kousek lišty.
+- **Posunout:** chyť lištu s názvem (myší nebo prstem). Okno jde vystrčit i za okraj, vidět zůstane kousek lišty.
 - **Šířka:** táhni za levý nebo pravý okraj. Od zhruba 1340 px se nastavení a souhrn
   přesunou do panelu vpravo a okno je nižší.
 - **—** = sbalit do jednoho řádku (zpátky **▢**), **❐** = malé okno na výšku
@@ -156,13 +156,17 @@ jen tehdy, když ji plán do té doby dobude.
   trojka s vyšším útokem, jedničky dorovnají.
 - Navrhni naverbuje **jen tolik, kolik je potřeba**, aby všechno prošlo. Pak hledá
   rozdělení s co nejmenšími ztrátami (trojka je dražší než všechny dvojky, dvojka než
-  všechny jedničky). U plánu jen na dnešek je verb spočítaný přesně, menší (s Budgetem
-  levnější) už nejde. Na dva a tři dny ho plánovač hledá zkoušením.
+  všechny jedničky). Verb je spočítaný přesně, na dnešek i na dva a tři dny: menší
+  (s Budgetem levnější) už nejde.
+- U **dvou a tří dnů** to má výjimky, kdy plánovač hledá zkoušením a výsledek nemusí být úplně
+  nejmenší: zapnuté **max**, **Max verb** nebo **přesun i jinam**, vyplněná **obrana ≥** nebo
+  **trojek =**, už odeslané kroky plánu a hodně složité plány, které by se počítaly moc dlouho.
+  Do útoku další den jde vždycky celé vojsko ze země.
 - **Zastavit**: počítání běží na pozadí a hra při něm nestojí. U „Navrhni počítá…" je
   tlačítko **Zastavit** (nebo klávesa Esc), plán pak zůstane takový, jaký byl. Dokud se
   počítá, je okno zamčené, jde jen zavřít a změnit velikost.
 - **Budget** říká, na čem má Navrhni ušetřit nejvíc. Jsou to tři tlačítka s ikonkami:
-  - **DEky**: co nejméně rytířů — napřed u dnešních útoků, pak celkem. Potřebu dalších dnů
+  - **DEky**: co nejméně rytířů — napřed u dnešních útoků, pak celkem — a k nim nejmenší verb. Potřebu dalších dnů
     plánovač odhaduje z nejhoršího růstu neutrálky, takže tamní rytíř nejspíš potřeba nebude.
   - **zlato**: verb, který stojí nejmíň zlata i s domy, klidně víc jedniček místo dvojek.
     Bez něj hledá Navrhni co nejmíň jednotek, a to nemusí být nejlevnější.
@@ -329,3 +333,5 @@ z dobyté země). **Klik** vyplní jednotky, rytíře, hrdinu, cíl i typ akce.
   země ji přidá jako zdroj), tah z cíle = zítřejší krok téže cesty. **Pravý klik**
   na šipku útoku ho smaže i s navazujícím krokem, **Esc** zruší rozdělaný tah.
   Čísla pak dopočítá Navrhni v okně.
+- **Na telefonu** se kreslí stejně, prstem: přilož ho na tečku a táhni na neutrálku. Místo
+  pravého kliku **podrž prst** na šipce. Tah mimo tečky posouvá mapu jako obvykle.
