@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Dark Elf - Plánovač rozjezdů
 // @namespace    https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu
-// @version      2.7
-// @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.54.
+// @version      2.8
+// @description  Plán dobývání neutrálek na dnes, zítra a pozítří z jedné i víc tvých zemí: struktura rozjezdu na klik, přeposílky, limit verbu, rozpočet, tlačítko Navrhni (nejmenší verb a ztráty), vyplnění útoku na stránce Vojsko a kontrola odeslaných útoků. Obsahuje Core Utils v2.57.
 // @author       Gorin & Claude
 // @match        https://www.darkelf.cz/*
 // @match        https://www.darkelf.sk/*
@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 // ─────────────────────────────────────────────────────────────
-// Dark Elf - Plánovač rozjezdů v2.7 (s Core Utils v2.54)
+// Dark Elf - Plánovač rozjezdů v2.8 (s Core Utils v2.57)
 //
 // Sestavený soubor — needituj ho, po aktualizaci by se změny ztratily.
 // Chyba nebo nápad: https://github.com/goringardevang-alt/darkelf-planovac-rozjezdu/issues
@@ -25,7 +25,7 @@ if (!window.DarkElfUtils) {
     'use strict';
 
     window.DarkElfUtils = {
-        VERSION: '2.54',
+        VERSION: '2.57',
 
         getLeague: function() {
             const isValid = (val) => val && val !== '0' && val.toLowerCase() !== 'default' && val !== '';
@@ -1560,7 +1560,9 @@ if (!window.DarkElfUtils) {
 
             'napoj':      'Nápoj lásky',
             'pp':         'Příznivé počasí',
-            'vms':        'Magický štít velký'
+            'vms':        'Magický štít velký',
+
+            'pas':        'Pás zmatení'
         },
 
         ZKRATKA: {
